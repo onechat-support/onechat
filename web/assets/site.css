@@ -224,3 +224,52 @@ footer {
 
 /* Preguntas frecuentes */
 section.block h3 { font-size: 19px; margin: 20px 0 4px; }
+
+/* ---------- descarga de la app (APK Android) ---------- */
+.download-band {
+  background: var(--dark); border-radius: 22px; color: #fff;
+  padding: 28px 30px; display: flex; gap: 22px; align-items: center;
+  flex-wrap: wrap; box-shadow: 0 24px 50px rgba(10, 16, 40, .35);
+}
+.download-band .dl-icon { height: 64px; border-radius: 14px; flex: none; }
+.download-band h2 { margin: 0 0 6px; color: #fff; }
+.download-band p { margin: 0; color: #c9d4ef; max-width: 58ch; }
+.download-band .dl-actions { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+.btn.android { background: var(--turq); color: #fff; }
+.btn.dark-ghost { background: transparent; color: #fff; border: 1.5px solid rgba(255,255,255,.45); }
+.dl-note { color: #93a5cc; font-size: 13.5px; width: 100%; margin: 2px 0 0; }
+
+.dl-card {
+  background: var(--card); border-radius: 22px; box-shadow: var(--shadow);
+  padding: 30px; display: flex; gap: 30px; flex-wrap: wrap; align-items: center;
+}
+.dl-main { flex: 1; min-width: 260px; }
+.dl-main h2 { margin-top: 0; }
+.dl-meta { color: var(--muted); font-size: 15px; margin: 6px 0 18px; }
+.dl-meta strong { color: var(--ink); }
+.dl-qr { text-align: center; flex: none; }
+.dl-qr img {
+  width: 190px; height: 190px; border: 1.5px solid #e1e8f8;
+  border-radius: 14px; padding: 8px; background: #fff;
+}
+.dl-qr p { color: var(--muted); font-size: 13.5px; margin: 8px 0 0; max-width: 200px; }
+.steps { counter-reset: paso; display: grid; gap: 14px;
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); margin-top: 6px; }
+.step {
+  background: var(--card); border-radius: var(--radius); box-shadow: var(--shadow);
+  padding: 20px;
+}
+.step::before {
+  counter-increment: paso; content: counter(paso);
+  display: flex; align-items: center; justify-content: center;
+  width: 34px; height: 34px; border-radius: 50%; margin-bottom: 10px;
+  background: var(--turq); color: #fff; font-weight: 800; font-size: 17px;
+}
+.step h3 { margin: 0 0 6px; font-size: 17px; }
+.step p { margin: 0; color: var(--muted); font-size: 14.5px; }
+.iphone-note {
+  background: #fff8e6; border: 1.5px solid #f0d48a; border-radius: var(--radius);
+  padding: 20px 22px; color: #6b5510;
+}
+.iphone-note h3 { margin: 0 0 6px; color: #6b5510; }
+.iphone-note p { margin: 0; }

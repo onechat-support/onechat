@@ -1,6 +1,13 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- La app se conecta a Supabase (red en tiempo real): permiso de Internet
+         imprescindible en release (los manifiestos debug/profile lo traen). -->
+    <uses-permission android:name="android.permission.INTERNET"/>
+    <!-- Vibración del Zumbido y de las menciones (plugin vibration). -->
+    <uses-permission android:name="android.permission.VIBRATE"/>
+    <!-- Pantalla encendida dentro del chat (plugin wakelock_plus). -->
+    <uses-permission android:name="android.permission.WAKE_LOCK"/>
     <application
-        android:label="onechat"
+        android:label="ONEchat"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
         <activity
@@ -40,6 +47,15 @@
         <intent>
             <action android:name="android.intent.action.PROCESS_TEXT"/>
             <data android:mimeType="text/plain"/>
+        </intent>
+        <!-- Visibilidad de paquetes (Android 11+) para que
+             url_launcher pueda abrir enlaces https en el
+             navegador del sistema: botón «Actualizar ahora» de
+             la compuerta de versión, página personal, etc. -->
+        <intent>
+            <action android:name="android.intent.action.VIEW"/>
+            <category android:name="android.intent.category.BROWSABLE"/>
+            <data android:scheme="https"/>
         </intent>
     </queries>
 </manifest>

@@ -10,6 +10,8 @@ import 'revoked_page.dart';
 import 'services.dart';
 import 'strings.dart';
 import 'theme.dart';
+import 'version_gate.dart';
+import 'web_links.dart';
 import 'welcome_page.dart';
 
 bool backendReady = false;
@@ -77,10 +79,17 @@ class _SessionGateState extends State<SessionGate> {
   // Veredicto de la puerta (registro + Destierro), por uid.
   String? _entryUid;
   Future<Map<String, dynamic>>? _entryFuture;
+  // Compuerta de versión mínima (v1.30): solo en app nativa;
+  // en web queda null y la entrada es la de siempre.
+  Future<VersionGateResult>? _gateFuture;
+  bool _softNoticeShown = false;
 
   @override
   void initState() {
     super.initState();
+    if (versionGateApplies) {
+      _gateFuture = checkVersionGate();
+    }
     if (backendReady) {
       _sub = Supabase.instance.client.auth.onAuthStateChange.listen((data) {
         if (data.event == AuthChangeEvent.passwordRecovery && mounted) {
@@ -98,6 +107,46 @@ class _SessionGateState extends State<SessionGate> {
 
   @override
   Widget build(BuildContext context) {
+    final gateFuture = _gateFuture;
+    if (gateFuture == null) return _buildSession(context);
+    // App nativa: primero la compuerta de versión, antes del
+    // login. Mientras responde se muestra la carga de siempre;
+    // si la política no se pudo leer, checkVersionGate ya
+    // devolvió «puerta abierta» (fail-open).
+    return FutureBuilder<VersionGateResult>(
+      future: gateFuture,
+      builder: (context, snap) {
+        if (snap.connectionState != ConnectionState.done) {
+          return const Scaffold(
+            body: Center(child: CircularProgressIndicator()),
+          );
+        }
+        final gate = snap.data ?? VersionGateResult.open;
+        if (gate.blocked) {
+          return UpdateRequiredPage(apkUrl: gate.apkUrl);
+        }
+        if (gate.softUpdate && !_softNoticeShown) {
+          _softNoticeShown = true;
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (!mounted) return;
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                content: Text(t('update.softMessage')),
+                duration: const Duration(seconds: 8),
+                action: SnackBarAction(
+                  label: t('update.softAction'),
+                  onPressed: () => openExternalUrl(gate.apkUrl),
+                ),
+              ),
+            );
+          });
+        }
+        return _buildSession(context);
+      },
+    );
+  }
+
+  Widget _buildSession(BuildContext context) {
     if (!backendReady) return const WelcomePage();
     if (_recovery) {
       return UpdatePasswordPage(

@@ -12,3 +12,7 @@ app/ios/Pods/
 # Sesión del equipo alfa (no versionar)
 .alpha/session.json
 .alpha/state.json
+
+# Firma de release de Android (keystore y contraseñas)
+.signing/
+app/android/key.properties

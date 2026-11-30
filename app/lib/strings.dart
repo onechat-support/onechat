@@ -49,6 +49,13 @@ const _es = {
       'Enlace enviado a {email}. Revisa tu bandeja y la carpeta de spam.',
   'welcome.resendSent':
       'Confirmación reenviada a {email}. Revisa tu bandeja y la carpeta de spam.',
+  // Compuerta de versión (v1.30, solo app nativa)
+  'update.requiredTitle': 'Actualización obligatoria',
+  'update.requiredBody':
+      'Tu versión de ONEchat ({version}) quedó atrás y ya no puede entrar. Descarga la versión nueva para seguir chateando: es gratis y toma un minuto.',
+  'update.now': 'ACTUALIZAR AHORA',
+  'update.softMessage': 'Hay una nueva versión de ONEchat disponible.',
+  'update.softAction': 'Actualizar',
   // Cuentas
   'auth.chooseNickname': 'Elige tu nickname',
   'auth.nickname': 'Tu nickname',
@@ -584,6 +591,13 @@ const _en = {
   'welcome.resetSent': 'Link sent to {email}. Check your inbox and spam folder.',
   'welcome.resendSent':
       'Confirmation resent to {email}. Check your inbox and spam folder.',
+  // Version gate (v1.30, native app only)
+  'update.requiredTitle': 'Update required',
+  'update.requiredBody':
+      'Your version of ONEchat ({version}) is out of date and can no longer sign in. Download the new version to keep chatting: it is free and takes a minute.',
+  'update.now': 'UPDATE NOW',
+  'update.softMessage': 'A new version of ONEchat is available.',
+  'update.softAction': 'Update',
   'auth.chooseNickname': 'Choose your nickname',
   'auth.nickname': 'Your nickname',
   'auth.nicknameReserved': 'Nickname (unique, it gets reserved)',

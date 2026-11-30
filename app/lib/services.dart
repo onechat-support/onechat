@@ -325,6 +325,23 @@ class OnechatService {
     return {'ok': true};
   }
 
+  /// Política de versiones de la app nativa (v1.30): el RPC
+  /// público app_version_policy() devuelve {'min_code': int,
+  /// 'latest_code': int, 'apk_url': String}. La compuerta del
+  /// arranque (version_gate.dart) la usa para exigir la
+  /// actualización de la APK antes del login. Fail-open: ante
+  /// cualquier error o tardanza devuelve null y la app deja
+  /// entrar — un fallo de red jamás deja fuera a un usuario.
+  Future<Map<String, dynamic>?> appVersionPolicy() async {
+    try {
+      final r = await _db
+          .rpc('app_version_policy')
+          .timeout(const Duration(seconds: 6));
+      if (r is Map) return Map<String, dynamic>.from(r);
+    } catch (_) {}
+    return null;
+  }
+
   /// Mi rol global ('user' | 'staff' | 'owner').
   Future<String> myGlobalRole() async {
     final uid = myUid;

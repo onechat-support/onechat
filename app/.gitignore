@@ -46,3 +46,7 @@ app.*.map.json
 
 # Widget Preview related
 .widget_preview/
+
+# Firma de release (NUNCA versionar: keystore y contraseñas)
+/android/key.properties
+/.signing/
