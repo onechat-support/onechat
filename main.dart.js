@@ -49512,9 +49512,9 @@ $2$headers$method(a,b){return this.H(this,A.M("call","$2$headers$method",0,[a,b]
 $3$body$headers(a,b,c){return this.H(this,A.M("call","$3$body$headers",0,[a,b,c],["body","headers"],0))},
 $4$callback$event$schema$table(a,b,c,d){return this.H(this,A.M("call","$4$callback$event$schema$table",0,[a,b,c,d],["callback","event","schema","table"],0))},
 $3$body$headers$method(a,b,c){return this.H(this,A.M("call","$3$body$headers$method",0,[a,b,c],["body","headers","method"],0))},
-$1$scrollbars(a){return this.H(this,A.M("call","$1$scrollbars",0,[a],["scrollbars"],0))},
 $2$defaultColor(a,b){return this.H(this,A.M("call","$2$defaultColor",0,[a,b],["defaultColor"],0))},
 $2$child$context(a,b){return this.H(this,A.M("call","$2$child$context",0,[a,b],["child","context"],0))},
+$1$scrollbars(a){return this.H(this,A.M("call","$1$scrollbars",0,[a],["scrollbars"],0))},
 $3$enabled$suffixIcon$suffixIconConstraints(a,b,c){return this.H(this,A.M("call","$3$enabled$suffixIcon$suffixIconConstraints",0,[a,b,c],["enabled","suffixIcon","suffixIconConstraints"],0))},
 $4$overscroll$physics$platform$scrollbars(a,b,c,d){return this.H(this,A.M("call","$4$overscroll$physics$platform$scrollbars",0,[a,b,c,d],["overscroll","physics","platform","scrollbars"],0))},
 $3$detail$minutes(a,b,c){return this.H(this,A.M("call","$3$detail$minutes",0,[a,b,c],["detail","minutes"],0))},
@@ -109538,7 +109538,7 @@ b=A.b([b,A.u(J.c(d.h(e,g),!0)?A.j("profile.guest",B.e):A.j("profile.registered",
 if(J.c(d.h(e,f),"owner"))b.push(A.u(A.j("profile.roleOwner",B.e),j,j,j,A.bJ(j,j,B.fY,j,j,j,j,j,j,j,j,j,j,j,B.cn,j,j,!0,j,j,j,j,j,j,j,j),j,j))
 if(J.c(d.h(e,f),"staff"))b.push(A.u(A.j("profile.roleStaff",B.e),j,j,j,A.bJ(j,j,B.Kl,j,j,j,j,j,j,j,j,j,j,j,B.cn,j,j,!0,j,j,j,j,j,j,j,j),j,j))
 if(J.c(d.h(e,f),"moderator"))b.push(A.u(A.j("profile.roleMod",B.e),j,j,j,A.bJ(j,j,B.r3,j,j,j,j,j,j,j,j,j,j,j,B.cn,j,j,!0,j,j,j,j,j,j,j,j),j,j))
-c=A.b([A.ct(A.b([c,B.a0u,A.bN(b,B.aj,B.o,B.G)],a),B.y,B.o,B.G,0),B.dA,new A.BQ(k.a.c,j),B.dA],a)
+c=A.b([A.ct(A.b([c,B.a0u,A.bN(b,B.aj,B.o,B.G)],a),B.y,B.o,B.G,0),B.dA],a)
 if(!J.c(J.t(k.a.c,g),!0)){b=A.u(A.j("profile.gallery",B.e),j,j,j,B.aF,j,j)
 s=A.j("profile.galleryHint",B.e)
 r=A.R(a0).ax
@@ -109553,6 +109553,8 @@ B.c.K(b,A.b([s,A.ct(A.b([A.u(""+r+" / "+q,j,j,j,A.bJ(j,j,o==null?p.k3:o,j,j,j,j,
 r=s?j:k.gahG()
 b.push(new A.e0(B.ey,j,j,A.e4(B.Pa,A.u(s?A.j("profile.uploading",B.e):A.j("profile.addPhoto",B.e),j,j,j,j,j,j),r),j))
 B.c.K(c,b)}c.push(B.dA)
+c.push(new A.BQ(k.a.c,j))
+c.push(B.dA)
 c.push(A.u(A.j("profile.color",B.e),j,j,j,B.aF,j,j))
 c.push(B.b4)
 b=A.b([],a)
@@ -109627,7 +109629,7 @@ c.push(A.e4(B.Pz,A.u(A.j("profile.signOut",B.e),j,j,j,j,j,j),k.gaxy()))
 c.push(B.i0)
 c.push(A.b2N(B.Pe,A.u(A.j("profile.deleteAccount",B.e),j,j,j,B.pw,j,j),k.gajK()))
 c.push(B.kS)
-c.push(A.cZ(A.u("ONEchat \xb7 v2026.12.01.3",j,j,j,A.bJ(j,j,A.R(a0).ax.k3.ce(0.45),j,j,j,j,j,j,j,j,12,j,j,j,j,j,!0,j,j,j,j,j,j,j,j),j,j),j,j))
+c.push(A.cZ(A.u("ONEchat \xb7 v2026.12.01.4",j,j,j,A.bJ(j,j,A.R(a0).ax.k3.ce(0.45),j,j,j,j,j,j,j,j,12,j,j,j,j,j,!0,j,j,j,j,j,j,j,j),j,j),j,j))
 return A.pI(c,j,B.n4,j,!1)}}
 A.aKC.prototype={
 $0(){return this.a.r=this.b},
@@ -112175,7 +112177,7 @@ p=t.z
 n=B.f
 m=A
 s=3
-return A.h(o.eQ("submit_report",A.J(["p_kind",b,"p_target",d,"p_room",c,"p_description",a,"p_app_version","2026.12.01.3"],t.N,p),p),$async$C7)
+return A.h(o.eQ("submit_report",A.J(["p_kind",b,"p_target",d,"p_room",c,"p_description",a,"p_app_version","2026.12.01.4"],t.N,p),p),$async$C7)
 case 3:q=n.e8(m.f0(f))
 s=1
 break
@@ -113286,8 +113288,8 @@ a1=d?A.j("profile.guest",B.e):A.j("profile.registered",B.e)
 s=A.R(a2).ax
 q=s.rx
 b=A.b([A.ct(A.b([b,B.a0t,A.h0(A.bN(A.b([a0,A.u(a1,k,k,k,A.bJ(k,k,q==null?s.k3:q,k,k,k,k,k,k,k,k,k,k,k,k,k,k,!0,k,k,k,k,k,k,k,k),k,k)],a),B.aj,B.o,B.G))],a),B.y,B.o,B.G,0)],a)
-if(J.eJ(l.ax))B.c.K(b,A.b([B.c1,new A.OT(l.ax,k)],a))
 if(J.eJ(l.at))B.c.K(b,A.b([B.c1,A.u(A.j("sheet.gallery",B.e),k,k,k,B.aF,k,k),B.bG,new A.Ka(l.at,k)],a))
+if(J.eJ(l.ax))B.c.K(b,A.b([B.c1,new A.OT(l.ax,k)],a))
 a0=A.a1(e.h(f,"bio"))
 if((a0==null?k:a0.length!==0)===!0)B.c.K(b,A.b([B.bg,A.u(A.U(e.h(f,"bio")),k,k,k,k,k,k)],a))
 e=l.w
