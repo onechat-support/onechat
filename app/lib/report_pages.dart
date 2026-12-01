@@ -154,6 +154,7 @@ class _ReportFormPageState extends State<ReportFormPage> {
       final members = await _svc.roomMembersInfo(_roomId!);
       final room = await _svc.fetchRoomById(_roomId!);
       final ownerUid = room?['owner_uid'] as String?;
+      final owner2Uid = room?['owner2_uid'] as String?;
       final profiles = await _svc.profilesByUids(members.keys.toList());
       final byUid = {for (final p in profiles) p['uid'] as String: p};
       final people = <Map<String, dynamic>>[];
@@ -167,7 +168,8 @@ class _ReportFormPageState extends State<ReportFormPage> {
             role == 'moderator' ||
             globalRole == 'staff' ||
             globalRole == 'owner' ||
-            entry.key == ownerUid;
+            entry.key == ownerUid ||
+            entry.key == owner2Uid;
         if (widget.kind == 'abuse' && !hasPower) continue;
         people.add(p);
       }

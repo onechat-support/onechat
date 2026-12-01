@@ -475,6 +475,11 @@ const _es = {
   'sheet.unfeature': 'Quitar destacado',
   'sheet.makeMod': 'Hacer moderador',
   'sheet.removeMod': 'Quitar moderador',
+  'sheet.makeOwner': 'Hacer dueño de la sala',
+  'sheet.makeOwnerTitle': '¿Sumar un dueño a la sala?',
+  'sheet.makeOwnerBody':
+      '¿Hacer a {nick} dueño de esta sala? La sala puede tener hasta 2 dueños: {nick} se sumará como co-dueño y el dueño actual conservará su rol. El nuevo dueño podrá nombrar moderadores y administrar la sala.',
+  'sheet.makeOwnerAction': 'Hacer dueño',
   'sheet.banConfirm':
       '¿Banear a {nick} de esta sala? No podrá entrar ni escribir.',
   'sheet.kickConfirm': '¿Expulsar a {nick} de la sala? Podrá volver a entrar.',
@@ -1018,6 +1023,11 @@ const _en = {
   'sheet.unfeature': 'Remove feature',
   'sheet.makeMod': 'Make moderator',
   'sheet.removeMod': 'Remove moderator',
+  'sheet.makeOwner': 'Make room owner',
+  'sheet.makeOwnerTitle': 'Add a room owner?',
+  'sheet.makeOwnerBody':
+      'Make {nick} an owner of this room? A room can have up to 2 owners: {nick} will join as co-owner and the current owner will keep their role. The new owner will be able to appoint moderators and manage the room.',
+  'sheet.makeOwnerAction': 'Make owner',
   'sheet.banConfirm': 'Ban {nick} from this room? They will not be able to enter or write.',
   'sheet.kickConfirm': 'Kick {nick} from the room? They can come back in.',
   'sheet.muteTitle': 'Mute {nick}',

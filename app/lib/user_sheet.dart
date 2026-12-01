@@ -126,6 +126,14 @@ class _UserSheetState extends State<_UserSheet> {
   Map<String, dynamic>? _member;
   Map<String, dynamic>? _lastConn;
   String _myRole = 'user';
+  // Dueños actuales de la sala (rooms.owner_uid y, desde
+  // v1.35, rooms.owner2_uid: hasta dos cupos): solo se
+  // consultan cuando quien mira es el dueño global, para
+  // ofrecer el nombramiento de dueño. _roomOwnerKnown
+  // distingue «aún no cargó» de «cupo vacío» (uid nulo).
+  String? _roomOwnerUid;
+  String? _roomOwner2Uid;
+  bool _roomOwnerKnown = false;
   List<Map<String, dynamic>> _bans = [];
   List<Map<String, dynamic>> _gallery = [];
 
@@ -157,6 +165,19 @@ class _UserSheetState extends State<_UserSheet> {
       // Destierro: mi rol manda si la sección existe.
       _svc.myGlobalRole().then((r) {
         if (mounted) setState(() => _myRole = r);
+        // Si soy el dueño global, resuelvo quiénes son hoy los
+        // dueños de esta sala para poder ofrecer el nombramiento.
+        if (r == 'owner' && widget.roomId != null) {
+          _svc.fetchRoomById(widget.roomId!).then((room) {
+            if (mounted) {
+              setState(() {
+                _roomOwnerUid = room?['owner_uid'] as String?;
+                _roomOwner2Uid = room?['owner2_uid'] as String?;
+                _roomOwnerKnown = true;
+              });
+            }
+          });
+        }
       });
       _reloadBans();
     }
@@ -374,6 +395,43 @@ class _UserSheetState extends State<_UserSheet> {
                   {'nick': '${widget.profile['nickname']}', 'role': label})
               : t('sheet.roleFailed'))),
     );
+  }
+
+  /// ¿Se ofrece nombrar dueño de la sala? Solo al dueño
+  /// global, dentro de una sala, sobre otra persona que no
+  /// sea dueña en ningún cupo y solo si queda un cupo libre
+  /// (las salas tienen hasta dos dueños, v1.35).
+  bool get _canMakeOwner =>
+      _myRole == 'owner' &&
+      widget.roomId != null &&
+      !_isMe &&
+      _roomOwnerKnown &&
+      _roomOwnerUid != _uid &&
+      _roomOwner2Uid != _uid &&
+      !(_roomOwnerUid != null && _roomOwner2Uid != null);
+
+  /// Nombrar a un co-dueño cambia el gobierno de la sala:
+  /// confirmación explícita antes de llamar a set_room_role
+  /// con 'owner'.
+  Future<void> _makeOwnerDialog() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(t('sheet.makeOwnerTitle')),
+        content: Text(t('sheet.makeOwnerBody',
+            {'nick': '${widget.profile['nickname']}'})),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: Text(t('sheet.cancel'))),
+          FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: Text(t('sheet.makeOwnerAction'))),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    await _setRole('owner', t('dash.roleOwner'));
   }
 
   Future<void> _toggleFav() async {
@@ -677,6 +735,14 @@ class _UserSheetState extends State<_UserSheet> {
                         icon: const Icon(Icons.shield, size: 18),
                         label: Text(t('sheet.makeMod')),
                       ),
+                  // Nombrar dueño de la sala: solo el dueño global (v1.34/v1.35).
+                  if (_canMakeOwner)
+                    OutlinedButton.icon(
+                      onPressed: _busy ? null : _makeOwnerDialog,
+                      icon: const Icon(Icons.workspace_premium,
+                          size: 18, color: OneChatColors.roomOwner),
+                      label: Text(t('sheet.makeOwner')),
+                    ),
                 ],
               ),
             ],

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -692,22 +693,49 @@ class OnechatService {
         })
         .select()
         .single();
-    final myNick = await myNickname();
-    final roomName = await roomNameById(roomId);
-    for (final uid in mentionUids) {
-      await _db.from('notifications').insert({
-        'uid': uid,
-        'kind': 'mention',
-        'payload': {
-          'room_id': roomId,
-          'message_id': inserted['id'],
-          'from_uid': myUid,
-          'from_nickname': myNick,
-          'room_name': roomName,
-        },
-      });
+    // Avisos de mención EN SEGUNDO PLANO: el envío termina en
+    // cuanto el mensaje queda guardado. Antes se esperaban dos
+    // consultas extra (mi nick y el nombre de la sala) y un
+    // insert por mencionado ANTES de devolver, y el botón de
+    // enviar quedaba congelado 1-2 s tras cada mensaje
+    // (reportado por Mario en la sala USA, 2026-11-30).
+    if (mentionUids.isNotEmpty) {
+      unawaited(_notifyMentions(
+        roomId: roomId,
+        messageId: inserted['id'] as int,
+        mentionUids: mentionUids,
+        fromNickname: senderNickname,
+      ));
     }
     return inserted;
+  }
+
+  /// Inserta las notificaciones de mención sin bloquear el
+  /// envío. Si algo falla aquí, el mensaje ya está publicado.
+  Future<void> _notifyMentions({
+    required String roomId,
+    required int messageId,
+    required List<String> mentionUids,
+    required String fromNickname,
+  }) async {
+    try {
+      final roomName = await roomNameById(roomId);
+      for (final uid in mentionUids) {
+        await _db.from('notifications').insert({
+          'uid': uid,
+          'kind': 'mention',
+          'payload': {
+            'room_id': roomId,
+            'message_id': messageId,
+            'from_uid': myUid,
+            'from_nickname': fromNickname,
+            'room_name': roomName,
+          },
+        });
+      }
+    } catch (_) {
+      // Los avisos son un extra: nunca deben tumbar el envío.
+    }
   }
 
   // ---------- Presencia ----------
@@ -810,17 +838,33 @@ class OnechatService {
         })
         .select()
         .single();
-    await _db.from('notifications').insert({
-      'uid': targetUid,
-      'kind': 'whisper',
-      'payload': {
-        'room_id': roomId,
-        'from_uid': myUid,
-        'from_nickname': await myNickname(),
-        'room_name': await roomNameById(roomId),
-      },
-    });
+    // El aviso va en segundo plano: antes el envío esperaba
+    // dos consultas extra (nick y nombre de sala) y el botón
+    // quedaba congelado tras cada susurro, igual que en los
+    // mensajes de sala (arreglo del 2026-11-30).
+    unawaited(_notifyWhisper(roomId: roomId, targetUid: targetUid));
     return inserted;
+  }
+
+  /// Inserta la notificación de susurro sin bloquear el envío.
+  Future<void> _notifyWhisper({
+    required String roomId,
+    required String targetUid,
+  }) async {
+    try {
+      await _db.from('notifications').insert({
+        'uid': targetUid,
+        'kind': 'whisper',
+        'payload': {
+          'room_id': roomId,
+          'from_uid': myUid,
+          'from_nickname': await myNickname(),
+          'room_name': await roomNameById(roomId),
+        },
+      });
+    } catch (_) {
+      // El aviso es un extra: el susurro ya está publicado.
+    }
   }
 
   RealtimeChannel subscribeWhispers(

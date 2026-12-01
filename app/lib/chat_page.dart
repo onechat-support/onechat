@@ -65,7 +65,14 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   bool get _isStaffGlobal =>
       widget.myProfile['global_role'] == 'staff' ||
       widget.myProfile['global_role'] == 'owner';
-  bool get _isRoomOwner => widget.room['owner_uid'] == _svc.myUid;
+  bool get _isRoomOwner => _isOwnerUid(_svc.myUid);
+
+  /// ¿Este uid es dueño de la sala? Con el modelo de dos
+  /// dueños (v1.35) vale cualquiera de los dos cupos.
+  bool _isOwnerUid(String? uid) =>
+      uid != null &&
+      (widget.room['owner_uid'] == uid ||
+          widget.room['owner2_uid'] == uid);
 
   bool get _canModerate =>
       _isStaffGlobal ||
@@ -722,7 +729,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     if (uid == null) return null;
     final info = _membersInfo[uid];
     if (info == null) return null;
-    if (widget.room['owner_uid'] == uid) return Text(t('chat.roleRoomOwner'));
+    if (_isOwnerUid(uid)) return Text(t('chat.roleRoomOwner'));
     final role = info['role'] as String?;
     if (role == 'moderator') return Text(t('chat.roleModerator'));
     if (role == 'owner') return Text(t('chat.roleRoomOwner'));
@@ -855,7 +862,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                         profile: _profiles[o['uid'] as String?],
                         member: _membersInfo[o['uid'] as String?],
                         isRoomOwner:
-                            widget.room['owner_uid'] == o['uid'])) ...[
+                            _isOwnerUid(o['uid'] as String?))) ...[
                       const SizedBox(width: 4),
                       icon,
                     ],
@@ -1063,8 +1070,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                                             ? null
                                             : _membersInfo[sender],
                                         isRoomOwner:
-                                            widget.room['owner_uid'] ==
-                                                sender,
+                                            _isOwnerUid(sender),
                                         size: 13))
                                       WidgetSpan(
                                         alignment:
