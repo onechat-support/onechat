@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'config.dart';
@@ -1796,8 +1796,10 @@ class OnechatService {
         for (final r in List<Map<String, dynamic>>.from(rows))
           r['achievement_key'] as String
       ];
-    } catch (_) {
-      // Los logros son un extra: si fallan, la app sigue.
+    } catch (e) {
+      // Los logros son un extra: si fallan, la app sigue, pero
+      // el fallo queda registrado en consola (antes era silencio).
+      debugPrint('evaluateAchievements falló: $e');
       return const [];
     }
   }

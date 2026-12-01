@@ -286,8 +286,10 @@ class _AchievementsShowcaseState extends State<AchievementsShowcase> {
   Future<void> _load() async {
     try {
       // Cada entrada puede ser el primer desbloqueo de algo:
-      // se evalúa antes de pintar la vitrina.
-      await _svc.evaluateAchievements();
+      // se evalúa antes de pintar la vitrina. Se usa la pasada
+      // compartida para no consumir las claves nuevas que la
+      // celebración debe anunciar.
+      await evaluateAchievementsOnce(_svc);
       final rows = await _svc.achievementsOf(_svc.myUid!);
       final stats = await _svc.myStats();
       final wins = await _svc.myGameWins();
@@ -574,6 +576,22 @@ class _RaysPainter extends CustomPainter {
   bool shouldRepaint(covariant _RaysPainter old) => old.color != color;
 }
 
+String? _entryEvalUid;
+Future<List<String>>? _entryEval;
+
+/// Una sola pasada del motor por sesión y usuario: la vitrina
+/// y la celebración comparten el MISMO resultado, así ninguna
+/// le roba a la otra las claves nuevas (antes la vitrina, que
+/// se compone en el primer layout, consumía los desbloqueos y
+/// la celebración recibía siempre la lista vacía).
+Future<List<String>> evaluateAchievementsOnce(OnechatService svc) {
+  if (_entryEval == null || _entryEvalUid != svc.myUid) {
+    _entryEvalUid = svc.myUid;
+    _entryEval = svc.evaluateAchievements();
+  }
+  return _entryEval!;
+}
+
 bool _celebrating = false;
 
 /// Al entrar a la app: pasa el motor de hitos y celebra en
@@ -584,7 +602,7 @@ Future<void> maybeCelebrateAchievements(BuildContext context) async {
   _celebrating = true;
   try {
     final svc = OnechatService();
-    final fresh = await svc.evaluateAchievements();
+    final fresh = await evaluateAchievementsOnce(svc);
     if (fresh.isEmpty || !context.mounted) return;
     final ordered = [
       for (final def in achCatalog)
