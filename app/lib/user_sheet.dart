@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'achievements.dart';
 import 'config.dart';
 import 'report_pages.dart';
 import 'services.dart';
@@ -136,6 +137,7 @@ class _UserSheetState extends State<_UserSheet> {
   bool _roomOwnerKnown = false;
   List<Map<String, dynamic>> _bans = [];
   List<Map<String, dynamic>> _gallery = [];
+  List<Map<String, dynamic>> _achievements = [];
 
   String get _uid => widget.profile['uid'] as String;
   bool get _isMe => _uid == _svc.myUid;
@@ -147,6 +149,10 @@ class _UserSheetState extends State<_UserSheet> {
     // ficha (también la propia).
     _svc.galleryOf(_uid).then((rows) {
       if (mounted) setState(() => _gallery = rows);
+    });
+    // Logros ganados (v1.37): fila de medallas en la ficha.
+    _svc.achievementsOf(_uid).then((rows) {
+      if (mounted) setState(() => _achievements = rows);
     });
     if (!_isMe) {
       _svc.isFavorite(_uid).then((v) {
@@ -553,6 +559,12 @@ class _UserSheetState extends State<_UserSheet> {
               ),
             ],
           ),
+          // Logros ganados (v1.37): medallas bajo el encabezado;
+          // al tocar una, su nombre y descripción.
+          if (_achievements.isNotEmpty) ...[
+            const SizedBox(height: 16),
+            AchievementBadgeRow(rows: _achievements),
+          ],
           // Galería grande justo bajo el nick (pedido de Mario,
           // 2026-11-27), antes de la bio.
           if (_gallery.isNotEmpty) ...[

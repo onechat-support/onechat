@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import 'achievements.dart';
 import 'chat_page.dart';
 import 'dashboard_pages.dart';
 import 'config.dart';
@@ -121,6 +122,12 @@ class _HomePageState extends State<HomePage> {
     // presenta una vez por sesión (v1.17).
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) maybeShowConduct(context);
+    });
+    // Logros (v1.37): al entrar se pasa el motor de hitos y se
+    // celebra lo nuevo. Con un respiro tras la conducta, para
+    // no apilar diálogos.
+    Future.delayed(const Duration(milliseconds: 1600), () {
+      if (mounted) maybeCelebrateAchievements(context);
     });
     // Avisos en vivo: si me escriben o me llega una notificación
     // estando en cualquier pestaña, los contadores se actualizan
@@ -1113,6 +1120,10 @@ class _ProfileTabState extends State<_ProfileTab> {
             ),
           ],
         ),
+        const SizedBox(height: 22),
+        // Mis logros (v1.37): la vitrina de insignias, sobre
+        // la Galería.
+        AchievementsShowcase(profile: widget.profile),
         const SizedBox(height: 22),
         // Galería grande y deslizable entre el nick y la barra de
         // colores (pedido de Mario, 2026-11-27): fotos a ancho

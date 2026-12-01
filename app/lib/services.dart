@@ -1785,6 +1785,58 @@ class OnechatService {
     return List<Map<String, dynamic>>.from(rows);
   }
 
+  // ---------- Logros (v1.37) ----------
+
+  /// Motor de hitos: otorga en el servidor lo que el usuario
+  /// ya cumplió y devuelve las claves NUEVAS de esta pasada.
+  Future<List<String>> evaluateAchievements() async {
+    try {
+      final rows = await _db.rpc('evaluate_achievements');
+      return [
+        for (final r in List<Map<String, dynamic>>.from(rows))
+          r['achievement_key'] as String
+      ];
+    } catch (_) {
+      // Los logros son un extra: si fallan, la app sigue.
+      return const [];
+    }
+  }
+
+  /// Insignias ganadas por un usuario (vitrina pública).
+  Future<List<Map<String, dynamic>>> achievementsOf(String uid) async {
+    final rows = await _db
+        .from('user_achievements')
+        .select()
+        .eq('uid', uid)
+        .order('unlocked_at');
+    return List<Map<String, dynamic>>.from(rows);
+  }
+
+  /// Mis contadores persistentes (progreso de los logros).
+  Future<Map<String, dynamic>?> myStats() async {
+    final rows = await _db
+        .from('user_stats')
+        .select()
+        .eq('uid', myUid!)
+        .limit(1);
+    final list = List<Map<String, dynamic>>.from(rows);
+    return list.isEmpty ? null : list.first;
+  }
+
+  /// Mis victorias totales en Gato 1 vs 1 (game_records es
+  /// por pareja: sumo mi lado de cada fila).
+  Future<int> myGameWins() async {
+    final rows = await _db
+        .from('game_records')
+        .select()
+        .or('user_a.eq.$myUid,user_b.eq.$myUid');
+    var wins = 0;
+    for (final r in List<Map<String, dynamic>>.from(rows)) {
+      wins += (r['user_a'] == myUid ? r['a_wins'] : r['b_wins']) as int? ?? 0;
+    }
+    return wins;
+  }
+
   /// Galería de cualquier usuario (para verla en su ficha
   /// dentro del chat, como carrusel).
   Future<List<Map<String, dynamic>>> galleryOf(String uid) async {
