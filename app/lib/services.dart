@@ -102,6 +102,38 @@ class OnechatService {
   static bool _isNicknameTaken(Object e) =>
       e is PostgrestException && e.code == '23505';
 
+  /// Crea el perfil resolviendo la trampa invitado→registrado: si
+  /// una cuenta REGISTRADA (correo confirmado) intenta crear su
+  /// perfil con un nick que ocupa un perfil de INVITADO (muchas
+  /// veces el suyo propio, de cuando entró como invitada), el
+  /// servidor reclama el nick (claim_registered_nickname, v1.33)
+  /// y se reintenta la creación UNA vez. Si el nick es de otra
+  /// cuenta registrada, la RPC devuelve false y se relanza el
+  /// error original. Para invitados (isGuest) NO se invoca la RPC:
+  /// su camino de reclamo es claim_guest_nickname (enterAsGuest).
+  Future<Map<String, dynamic>> _createProfileWithClaim({
+    required String uid,
+    required String nickname,
+    required bool isGuest,
+    String? email,
+  }) async {
+    try {
+      return await _createProfile(
+          uid: uid, nickname: nickname, isGuest: isGuest, email: email);
+    } catch (e) {
+      if (isGuest || !_isNicknameTaken(e)) rethrow;
+      final claimed = await _db.rpc('claim_registered_nickname',
+          params: {'p_nickname': nickname}) as bool;
+      if (!claimed) rethrow;
+      try {
+        return await _createProfile(
+            uid: uid, nickname: nickname, isGuest: isGuest, email: email);
+      } catch (_) {
+        throw e; // el reintento falló: manda el error original
+      }
+    }
+  }
+
   /// Entrada como invitado: sesión anónima + perfil con nickname único.
   /// Si el nickname lo dejó un invitado inactivo (>15 min), se reclama.
   Future<Map<String, dynamic>> enterAsGuest(String nickname) async {
@@ -145,7 +177,7 @@ class OnechatService {
     if (user == null) throw Exception(t('svc.couldNotCreateAccount'));
     if (res.session == null) return null; // falta confirmar el correo
     try {
-      return await _createProfile(
+      return await _createProfileWithClaim(
           uid: user.id, nickname: nickname, isGuest: false, email: email);
     } catch (e) {
       if (_isNicknameTaken(e)) {
@@ -237,7 +269,7 @@ class OnechatService {
 
   Future<Map<String, dynamic>> completeProfile(String nickname) async {
     final user = currentUser!;
-    return _createProfile(
+    return _createProfileWithClaim(
       uid: user.id,
       nickname: nickname,
       isGuest: user.isAnonymous,
@@ -379,6 +411,16 @@ class OnechatService {
   /// actividad y ranking. El servidor verifica el permiso.
   Future<Map<String, dynamic>> dashboardRoom(String roomId) async {
     final r = await _db.rpc('dashboard_room', params: {'p_room': roomId});
+    return Map<String, dynamic>.from(r as Map);
+  }
+
+  /// Estado de servicios (v1.32): última comprobación de cada
+  /// servicio primordial (registro por correo, Auth, sitio web,
+  /// bot UNO, Centinel, filtro anti-enlaces, trabajos pg_cron)
+  /// para el panel del Dashboard global. Devuelve
+  /// {'error': 'forbidden'} si el usuario no es Staff/dueño.
+  Future<Map<String, dynamic>> dashboardServices() async {
+    final r = await _db.rpc('dashboard_services');
     return Map<String, dynamic>.from(r as Map);
   }
 

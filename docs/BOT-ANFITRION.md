@@ -123,8 +123,11 @@ Resultados del 2026-11-30 (cuentas ZethUno*):
   (sala Canadá, retrofechando el mensaje), salió exactamente
   UNO; la segunda evaluación quedó bloqueada por la regla de
   1 por hora.
-- ✅ Bienvenida: (ver informe de entrega).
-- ✅ `enabled = false`: (ver informe de entrega).
+- ✅ Bienvenida: el primer mensaje de un perfil nuevo
+  (ZethUnoA) en la General recibió la bienvenida de UNO; su
+  segundo mensaje no la repitió.
+- ✅ `enabled = false`: con un `!ayuda` pendiente en la
+  General, la pasada no publicó nada (silencio total).
 
 Los mensajes de prueba en salas se purgan solos a las 3 h
 (pg_cron de la v1.25). Los perfiles ZethUno* quedan como

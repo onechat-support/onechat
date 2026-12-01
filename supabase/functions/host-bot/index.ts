@@ -340,5 +340,15 @@ Deno.serve(async (req: Request) => {
     console.error("icebreaker:", e);
   }
 
+  // Sello de vida (v1.32): health-check lee esta clave para
+  // saber si el motor está corriendo; si deja de sellar por
+  // más de 3 minutos, el panel de servicios marca a UNO en
+  // error. Nunca debe tumbar la pasada.
+  try {
+    await setState(db, "last_run", { at: new Date().toISOString() });
+  } catch (e) {
+    console.error("last_run stamp:", e);
+  }
+
   return json({ ok: true, ...summary });
 });

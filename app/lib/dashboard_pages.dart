@@ -383,7 +383,155 @@ class _GlobalPanel extends StatelessWidget {
                 icon: Icons.flag_outlined),
           ],
         ),
+        const _ServicesSection(),
       ],
+    );
+  }
+}
+
+/// Orden y nombres legibles de los servicios del panel
+/// «Estado de servicios» (v1.32). Las claves son las que
+/// escribe la función health-check en service_checks y las
+/// que calcula en vivo la RPC dashboard_services().
+const _serviceOrder = [
+  'email_signup',
+  'auth',
+  'website',
+  'bot_uno',
+  'cron_host_bot',
+  'centinel',
+  'link_guard',
+  'cron_purge',
+  'database',
+];
+
+const _serviceLabels = {
+  'email_signup': 'Registro por correo',
+  'auth': 'Inicio de sesión (Auth)',
+  'website': 'Sitio web',
+  'bot_uno': 'Bot UNO',
+  'cron_host_bot': 'Reloj del bot UNO',
+  'centinel': 'Centinel',
+  'link_guard': 'Filtro anti-enlaces',
+  'cron_purge': 'Purga de mensajes (3 h)',
+  'database': 'Base de datos',
+};
+
+Color _serviceColor(String status) {
+  switch (status) {
+    case 'online':
+      return const Color(0xFF43A047); // verde
+    case 'error':
+      return OneChatColors.mention; // rojo
+    default:
+      return Colors.grey;
+  }
+}
+
+String _serviceStatusText(String status) {
+  switch (status) {
+    case 'online':
+      return 'En línea';
+    case 'error':
+      return 'Con problemas';
+    default:
+      return 'Sin datos';
+  }
+}
+
+/// Sección «Estado de servicios» del panel global (v1.32):
+/// una fila por servicio primordial con su estado en línea.
+/// Los datos los vigila en el servidor la función
+/// health-check (cada 15 min) y las comprobaciones vivas de
+/// la RPC dashboard_services(); aquí solo se presentan.
+class _ServicesSection extends StatefulWidget {
+  const _ServicesSection();
+
+  @override
+  State<_ServicesSection> createState() => _ServicesSectionState();
+}
+
+class _ServicesSectionState extends State<_ServicesSection> {
+  final _svc = OnechatService();
+  late Future<Map<String, dynamic>> _data = _svc.dashboardServices();
+
+  void _reload() {
+    setState(() => _data = _svc.dashboardServices());
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return FutureBuilder<Map<String, dynamic>>(
+      future: _data,
+      builder: (context, snap) {
+        final d = snap.data ?? const {};
+        if (d['error'] == 'forbidden') {
+          return const SizedBox.shrink();
+        }
+        final rows = _asList(d['services']);
+        rows.sort((a, b) {
+          int rank(Map<String, dynamic> r) {
+            final i = _serviceOrder.indexOf('${r['service']}');
+            return i < 0 ? _serviceOrder.length : i;
+          }
+
+          return rank(a).compareTo(rank(b));
+        });
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(child: _SectionTitle(t('dash.services'))),
+                IconButton(
+                  icon: const Icon(Icons.refresh),
+                  tooltip: t('dash.servicesReload'),
+                  onPressed:
+                      snap.connectionState == ConnectionState.done
+                          ? _reload
+                          : null,
+                ),
+              ],
+            ),
+            if (snap.connectionState != ConnectionState.done)
+              const Padding(
+                padding: EdgeInsets.all(24),
+                child: Center(child: CircularProgressIndicator()),
+              )
+            else if (rows.isEmpty)
+              Padding(
+                padding: const EdgeInsets.all(8),
+                child: Text(t('dash.servicesEmpty'),
+                    style: const TextStyle(
+                        color: OneChatColors.textSecondary)),
+              )
+            else
+              for (final r in rows)
+                Card(
+                  child: ListTile(
+                    leading: Container(
+                      width: 14,
+                      height: 14,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color:
+                            _serviceColor('${r['status'] ?? 'unknown'}'),
+                      ),
+                    ),
+                    title: Text(_serviceLabels['${r['service']}'] ??
+                        '${r['service']}'),
+                    subtitle: Text(
+                      '${_serviceStatusText('${r['status'] ?? 'unknown'}')}'
+                      '${(r['detail'] ?? '') != '' ? ' · ${r['detail']}' : ''}\n'
+                      '${r['checked_at'] != null ? '${t('dash.lastCheck')}: ${_fmtDate(r['checked_at'])}' : t('dash.noData')}',
+                      style: const TextStyle(fontSize: 12),
+                    ),
+                    isThreeLine: true,
+                  ),
+                ),
+          ],
+        );
+      },
     );
   }
 }
