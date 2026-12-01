@@ -226,8 +226,10 @@ class _DmChatPageState extends State<DmChatPage>
   // Ventana flotante de YouTube en el privado (como en salas).
   String? _floatVideo;
 
-  // Zumbido estilo MSN (v1.27): sacudida de la ventana, sonido
-  // y vibración al recibirlo; espera de 20 s entre envíos.
+  // Zumbido estilo MSN (v1.27): al ENVIARLO, sacudida local de
+  // la ventana, sonido y vibración; espera de 20 s entre envíos.
+  // Al RECIBIRLO, el efecto lo dispara el nivel global
+  // (v2026.12.01.1, toda la pantalla): aquí solo se pinta.
   late final AnimationController _shakeCtrl;
   bool _nudgeCooling = false;
 
@@ -355,13 +357,11 @@ class _DmChatPageState extends State<DmChatPage>
       });
       _jumpToBottom();
       if (row['sender_uid'] != _svc.myUid) {
-        if (row['kind'] == 'nudge') {
-          // Zumbido entrante: sacudida + sonido + vibración,
-          // respetando los interruptores del perfil.
-          _shake();
-          if (_soundOn) playSound('nudge');
-          if (_vibrateOn) buzz();
-        } else if (_soundOn) {
+        // El zumbido entrante ya lo atiende el nivel global
+        // (v2026.12.01.1: sacude TODA la pantalla, suena y
+        // vibra estés donde estés): aquí solo se pinta en el
+        // hilo, sin disparar nada más ni el sonido de mensaje.
+        if (row['kind'] != 'nudge' && _soundOn) {
           playSound('receive');
         }
         _svc.markConversationRead(widget.conversationId);

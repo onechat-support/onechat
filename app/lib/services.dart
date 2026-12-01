@@ -642,6 +642,31 @@ class OnechatService {
     return channel;
   }
 
+  /// Zumbidos entrantes a nivel de app (v2026.12.01.1): inserts
+  /// de direct_messages con kind='nudge' en conversaciones
+  /// donde participo (la RLS limita la suscripción a esas).
+  /// El efecto (sacudida de toda la pantalla + sonido +
+  /// vibración) vive en la raíz de la app; la vista de privados
+  /// ya no lo dispara por su cuenta.
+  RealtimeChannel subscribeNudgesToMe(
+      void Function(Map<String, dynamic> row) onInsert) {
+    final channel = _db.channel('dm-nudges-$myUid');
+    channel
+        .onPostgresChanges(
+          event: PostgresChangeEvent.insert,
+          schema: 'public',
+          table: 'direct_messages',
+          filter: PostgresChangeFilter(
+            type: PostgresChangeFilterType.eq,
+            column: 'kind',
+            value: 'nudge',
+          ),
+          callback: (payload) => onInsert(payload.newRecord),
+        )
+        .subscribe();
+    return channel;
+  }
+
   Future<Map<String, dynamic>?> profileByUid(String uid) async {
     final rows = await _db
         .from('profiles')

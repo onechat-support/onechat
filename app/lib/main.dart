@@ -1,10 +1,12 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'auth_pages.dart';
 import 'config.dart';
+import 'fx.dart';
 import 'home_page.dart';
 import 'revoked_page.dart';
 import 'services.dart';
@@ -56,9 +58,142 @@ class OneChatApp extends StatelessWidget {
             darkTheme: buildOneChatDarkTheme(),
             themeMode: skin == 'mensajero' ? ThemeMode.light : mode,
             home: const SessionGate(),
+            // Zumbido global (v2026.12.01.1): envuelve al
+            // Navigator para que la sacudida mueva TODA la
+            // pantalla, también las rutas empujadas (el privado).
+            builder: (context, child) => _GlobalNudgeEffect(
+              child: child ?? const SizedBox.shrink(),
+            ),
           ),
         ),
       ),
+    );
+  }
+}
+
+/// Zumbido global (v2026.12.01.1): el zumbido afecta a toda la
+/// app — estés en la sala que estés, en otra pestaña o dentro
+/// del privado al que llega, la pantalla completa se sacude y
+/// el sonido se escucha.
+///
+/// Vive aquí, por encima del Navigator (builder de MaterialApp),
+/// porque las conversaciones privadas son rutas empujadas sobre
+/// HomePage: un transform en HomePage no movería esa pantalla.
+/// Una sola suscripción a los inserts de direct_messages con
+/// kind='nudge' dirigidos a mí; el efecto se dispara UNA sola
+/// vez y la vista de privados ya no lo dispara por su cuenta
+/// (solo pinta el zumbido en el hilo).
+class _GlobalNudgeEffect extends StatefulWidget {
+  const _GlobalNudgeEffect({required this.child});
+
+  final Widget child;
+
+  @override
+  State<_GlobalNudgeEffect> createState() => _GlobalNudgeEffectState();
+}
+
+class _GlobalNudgeEffectState extends State<_GlobalNudgeEffect>
+    with SingleTickerProviderStateMixin {
+  final _svc = OnechatService();
+  late final AnimationController _shakeCtrl;
+  StreamSubscription<AuthState>? _authSub;
+  RealtimeChannel? _nudgeChannel;
+  // Instante en que empezó la suscripción: las filas más viejas
+  // que esto (p. ej. reenviadas al reconectar) se descartan.
+  DateTime? _nudgeSubSince;
+
+  @override
+  void initState() {
+    super.initState();
+    _shakeCtrl = AnimationController(
+        vsync: this, duration: const Duration(milliseconds: 550));
+    // La sesión puede aparecer después (acceso desde la
+    // bienvenida) o desaparecer (cierre de sesión).
+    _authSub =
+        Supabase.instance.client.auth.onAuthStateChange.listen((data) {
+      if (data.event == AuthChangeEvent.signedIn) {
+        _maybeSubscribe();
+      } else if (data.event == AuthChangeEvent.signedOut) {
+        _unsubscribeNudges();
+      }
+    });
+    _maybeSubscribe();
+  }
+
+  @override
+  void dispose() {
+    _authSub?.cancel();
+    _unsubscribeNudges();
+    _shakeCtrl.dispose();
+    super.dispose();
+  }
+
+  void _maybeSubscribe() {
+    if (_nudgeChannel != null || !_svc.isSignedIn) return;
+    _nudgeSubSince = DateTime.now().toUtc();
+    _nudgeChannel = _svc.subscribeNudgesToMe(_onNudge);
+  }
+
+  void _unsubscribeNudges() {
+    final ch = _nudgeChannel;
+    _nudgeChannel = null;
+    _nudgeSubSince = null;
+    if (ch != null) _svc.unsubscribe(ch);
+  }
+
+  /// Sacude la pantalla completa, como el zumbido de MSN
+  /// (misma animación de 550 ms de la vista de privados).
+  void _shake() {
+    if (_shakeCtrl.isAnimating) return;
+    _shakeCtrl.forward(from: 0);
+  }
+
+  void _onNudge(Map<String, dynamic> row) {
+    // No es para mí (lo envié yo: mi propio envío ya tiene su
+    // sacudida local en la vista de privados) o no es un
+    // zumbido: se descarta.
+    if (row['sender_uid'] == _svc.myUid) return;
+    if (row['kind'] != 'nudge') return;
+    // Fila antigua al reconectar: el reloj del equipo puede ir
+    // unos segundos por delante del servidor, así que solo se
+    // descartan las claramente anteriores a la suscripción.
+    final since = _nudgeSubSince;
+    final created = row['created_at'];
+    if (since != null && created is String) {
+      final at = DateTime.tryParse(created);
+      if (at != null &&
+          at.isBefore(since.subtract(const Duration(seconds: 5)))) {
+        return;
+      }
+    }
+    if (!mounted) return;
+    _shake();
+    // Sonido y vibración según los interruptores del perfil,
+    // leídos en el momento: siempre frescos, aunque se acaben
+    // de cambiar en Perfil.
+    () async {
+      final p = await _svc.fetchMyProfile();
+      if (p == null) return;
+      if (p['sound_enabled'] != false) playSound('nudge');
+      if (p['vibrate_enabled'] != false) buzz();
+    }();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AnimatedBuilder(
+      animation: _shakeCtrl,
+      builder: (context, child) => Transform.translate(
+        offset: Offset(
+            _shakeCtrl.isAnimating
+                ? math.sin(_shakeCtrl.value * math.pi * 7) *
+                    9 *
+                    (1 - _shakeCtrl.value)
+                : 0.0,
+            0),
+        child: child,
+      ),
+      child: widget.child,
     );
   }
 }

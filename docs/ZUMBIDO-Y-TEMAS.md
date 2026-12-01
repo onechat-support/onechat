@@ -35,6 +35,38 @@ Pedido expreso de Mario: que se pueda desactivar la recepción.
 - Prueba API: 6/6 (columna, can_nudge abierto/cerrado, bloqueo
   efectivo, mensaje normal pasa, skin guardado).
 
+## Zumbido global (app v2026.12.01.1)
+
+Pedido de Mario, 2026-11-30: «Los zumbidos afectan el entorno
+completo: no importa la sala en la que estés o si te saliste del
+privado al que te llega, la pantalla se moverá y el sonido se
+escuchará.»
+
+- Una sola suscripción a nivel de app (`subscribeNudgesToMe`,
+  inserts de `direct_messages` con `kind='nudge'` en
+  conversaciones donde participo, RLS mediante) y un único
+  efecto en la raíz (`_GlobalNudgeEffect`, builder de
+  `MaterialApp`, por encima del Navigator): la pantalla
+  COMPLETA se sacude (misma animación de 550 ms), suena
+  `nudge.wav` si `sound_enabled` y vibra si `vibrate_enabled`
+  (interruptores leídos en el momento, siempre frescos).
+- Vive en la raíz y no en HomePage porque el privado es una
+  ruta empujada: un transform en HomePage no movería esa
+  pantalla. Cubre salas, pestañas, privados abiertos y
+  cualquier ruta empujada.
+- Sin doble efecto: el efecto vive SOLO en el nivel global; la
+  vista de privados dejó de dispararlo al recibir (solo pinta
+  el zumbido en el hilo y no suena el «receive» por esa fila).
+  Al enviar, la sacudida local del remitente se mantiene.
+- No se dispara por zumbidos propios (`sender_uid == yo`) ni
+  por filas antiguas al reconectar (se descartan las creadas
+  antes del inicio de la suscripción, con 5 s de tolerancia
+  por el desfase de relojes).
+- Sin migración: reutiliza la v1.27 (kind='nudge') y la v1.28
+  (guarda `nudges_open`). El efecto visual/sonoro no es
+  verificable por API; la prueba de humo verifica por REST
+  que la fila `kind='nudge'` se crea.
+
 ## Temas visuales nostálgicos (v1.28, app v.12)
 
 - `profiles.skin` ('onechat' | 'mensajero'), selector en
