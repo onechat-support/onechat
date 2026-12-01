@@ -1075,6 +1075,83 @@ class OnechatService {
     return channel;
   }
 
+  // ---------- Reacciones en privados (v1.36) ----------
+  // Estilo WhatsApp: una reacción por usuario y mensaje; tocar
+  // la misma la quita y tocar otra la cambia. Solo en privados.
+
+  /// Set de reacciones permitidas (el mismo que impone la base
+  /// con un check en dm_reactions).
+  static const dmReactionEmojis = ['👍', '❤️', '😂', '😮', '😢', '😡'];
+
+  /// Reacciones de un lote de mensajes: message_id → filas
+  /// ({id, message_id, emoji, uid}). La RLS solo deja leer las
+  /// de conversaciones donde participo.
+  Future<Map<int, List<Map<String, dynamic>>>> fetchDmReactions(
+      List<int> messageIds) async {
+    if (messageIds.isEmpty) return {};
+    final rows = await _db
+        .from('dm_reactions')
+        .select('id, message_id, emoji, uid')
+        .inFilter('message_id', messageIds)
+        .order('created_at');
+    final out = <int, List<Map<String, dynamic>>>{};
+    for (final r in rows) {
+      final mid = r['message_id'];
+      if (mid is int) out.putIfAbsent(mid, () => []).add(r);
+    }
+    return out;
+  }
+
+  /// Fija, cambia o quita MI reacción a un mensaje privado:
+  /// si ya tenía ese mismo emoji, lo quita; si tenía otro, lo
+  /// cambia (upsert); si no tenía, lo pone.
+  Future<void> toggleDmReaction(int messageId, String emoji) async {
+    final mine = await _db
+        .from('dm_reactions')
+        .select('emoji')
+        .eq('message_id', messageId)
+        .eq('uid', myUid!)
+        .limit(1);
+    final current = mine.isEmpty ? null : mine.first['emoji'] as String?;
+    if (current == emoji) {
+      await _db
+          .from('dm_reactions')
+          .delete()
+          .eq('message_id', messageId)
+          .eq('uid', myUid!);
+      return;
+    }
+    await _db.from('dm_reactions').upsert(
+      {'message_id': messageId, 'uid': myUid, 'emoji': emoji},
+      onConflict: 'message_id,uid',
+    );
+  }
+
+  /// Cambios en vivo de dm_reactions. La tabla no guarda la
+  /// conversación, así que no hay filtro por ella: la RLS limita
+  /// el flujo a mensajes donde participo, y la vista se queda
+  /// solo con los eventos de los mensajes que tiene cargados.
+  /// onChange(evento, filaNueva, filaAnterior); en los borrados
+  /// filaAnterior solo trae el id de la fila eliminada.
+  RealtimeChannel subscribeDmReactions(
+    String conversationId,
+    void Function(PostgresChangeEvent event, Map<String, dynamic> newRecord,
+            Map<String, dynamic> oldRecord)
+        onChange,
+  ) {
+    final channel = _db.channel('dm-reactions-$conversationId');
+    channel
+        .onPostgresChanges(
+          event: PostgresChangeEvent.all,
+          schema: 'public',
+          table: 'dm_reactions',
+          callback: (payload) =>
+              onChange(payload.eventType, payload.newRecord, payload.oldRecord),
+        )
+        .subscribe();
+    return channel;
+  }
+
   // ---------- Moderación (Etapa 3) ----------
   // Las sanciones se aplican desde funciones del servidor que
   // verifican el rol de quien actúa y dejan auditoría; la app solo

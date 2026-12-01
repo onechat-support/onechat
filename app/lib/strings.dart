@@ -509,6 +509,7 @@ const _es = {
   'dm.nudgeSent': 'Le enviaste un zumbido a {nick}',
   'dm.nudgeReceived': '{nick} te envió un zumbido',
   'dm.nudgePreview': '🔔 Zumbido',
+  'dm.react': 'Reaccionar',
   'dm.errorLoading': 'Error al cargar privados: {e}',
   'dm.empty':
       'Aún no tienes conversaciones privadas.\nEntra a una sala, toca el nombre de alguien y elige «Mensaje privado».',
@@ -1049,6 +1050,7 @@ const _en = {
   'dm.nudgeSent': 'You sent {nick} a nudge',
   'dm.nudgeReceived': '{nick} sent you a nudge',
   'dm.nudgePreview': '🔔 Nudge',
+  'dm.react': 'React',
   'dm.errorLoading': 'Error loading private chats: {e}',
   'dm.empty':
       'You have no private conversations yet.\nEnter a room, tap someone\'s name and choose "Private message".',

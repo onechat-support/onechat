@@ -195,6 +195,11 @@ class _DmChatPageState extends State<DmChatPage>
   final Set<int> _knownIds = {};
   final Map<int, String> _translations = {};
   RealtimeChannel? _channel;
+
+  // Reacciones en privados (v1.36): message_id → filas de
+  // dm_reactions ({id, emoji, uid}) de los mensajes cargados.
+  final Map<int, List<Map<String, dynamic>>> _reactions = {};
+  RealtimeChannel? _reactionsChannel;
   bool _loading = true;
   bool _sending = false;
 
@@ -349,34 +354,73 @@ class _DmChatPageState extends State<DmChatPage>
         _svc.markConversationRead(widget.conversationId);
       }
     });
+    _reactionsChannel =
+        _svc.subscribeDmReactions(widget.conversationId, _applyReactionEvent);
+    _loadReactions();
   }
 
-  /// Mantener presionado un mensaje privado: traducirlo al idioma
-  /// del perfil (o volver al original). Igual que en las salas.
-  Future<void> _translateMenu(int id, String body) async {
+  /// Mantener presionado un mensaje privado: UNA sola hoja con
+  /// la fila de reacciones arriba (v1.36, solo mensajes de texto
+  /// ya guardados) y debajo las acciones de siempre — copiar el
+  /// texto ORIGINAL y traducirlo al idioma del perfil (o volver
+  /// al original), igual que en las salas. Las reacciones no
+  /// tocan ni el copiado ni la traducción.
+  Future<void> _translateMenu(Map<String, dynamic> m) async {
+    final id = m['id'] as int;
+    final body = m['body'] as String? ?? '';
     final has = _translations.containsKey(id);
+    final canReact = m['kind'] == 'text' && id > 0;
     final action = await showModalBottomSheet<String>(
       context: context,
       showDragHandle: true,
-      builder: (_) => SafeArea(
+      builder: (sheetCtx) => SafeArea(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
+            if (canReact) ...[
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 2, 16, 0),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text(t('dm.react'),
+                      style: TextStyle(
+                          fontSize: 12.5,
+                          color: Theme.of(sheetCtx)
+                              .colorScheme
+                              .onSurfaceVariant)),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(12, 4, 12, 8),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    for (final e in OnechatService.dmReactionEmojis)
+                      _reactionButton(sheetCtx, id, e),
+                  ],
+                ),
+              ),
+              const Divider(height: 1),
+            ],
             ListTile(
               leading: const Icon(Icons.content_copy),
               title: Text(t('chat.copy')),
-              onTap: () => Navigator.pop(context, 'copy'),
+              onTap: () => Navigator.pop(sheetCtx, 'copy'),
             ),
             ListTile(
               leading: const Icon(Icons.translate),
               title:
                   Text(has ? t('chat.showOriginal') : t('chat.translate')),
-              onTap: () => Navigator.pop(context, 'go'),
+              onTap: () => Navigator.pop(sheetCtx, 'go'),
             ),
           ],
         ),
       ),
     );
+    if (action != null && action.startsWith('react:')) {
+      await _react(id, action.substring('react:'.length));
+      return;
+    }
     if (action == 'copy') {
       await fservices.Clipboard.setData(
           fservices.ClipboardData(text: body));
@@ -413,6 +457,162 @@ class _DmChatPageState extends State<DmChatPage>
     }
   }
 
+  /// Mi reacción actual a un mensaje (null si no reaccioné).
+  String? _myReaction(int messageId) {
+    final list = _reactions[messageId];
+    if (list == null) return null;
+    for (final r in list) {
+      if (r['uid'] == _svc.myUid) return r['emoji'] as String?;
+    }
+    return null;
+  }
+
+  /// Un emoji del selector de la hoja de mensaje; el mío se
+  /// pinta destacado. Al tocarlo, la hoja se cierra con el
+  /// código «react:» seguido del emoji, y _translateMenu
+  /// aplica el toggle.
+  Widget _reactionButton(BuildContext ctx, int messageId, String emoji) {
+    final mine = _myReaction(messageId) == emoji;
+    return InkWell(
+      borderRadius: BorderRadius.circular(24),
+      onTap: () => Navigator.pop(ctx, 'react:$emoji'),
+      child: Container(
+        padding: const EdgeInsets.all(8),
+        decoration: BoxDecoration(
+          color: mine
+              ? Theme.of(ctx).colorScheme.primaryContainer
+              : Colors.transparent,
+          shape: BoxShape.circle,
+        ),
+        child: Text(emoji, style: const TextStyle(fontSize: 26)),
+      ),
+    );
+  }
+
+  /// Carga las reacciones de los mensajes ya traídos.
+  Future<void> _loadReactions() async {
+    final map = await _svc
+        .fetchDmReactions(_knownIds.where((i) => i > 0).toList());
+    if (!mounted) return;
+    setState(() {
+      _reactions
+        ..clear()
+        ..addAll(map);
+    });
+  }
+
+  /// Recarga las reacciones de UN mensaje (al reconciliar si
+  /// un toggle optimista falló contra el servidor).
+  Future<void> _refreshReactionsFor(int messageId) async {
+    final map = await _svc.fetchDmReactions([messageId]);
+    if (!mounted) return;
+    setState(() {
+      final rows = map[messageId];
+      if (rows == null || rows.isEmpty) {
+        _reactions.remove(messageId);
+      } else {
+        _reactions[messageId] = rows;
+      }
+    });
+  }
+
+  /// Aplica el toggle de mi reacción con pintado optimista: la
+  /// vista se mueve al toque y el eco en tiempo real la
+  /// reconcilia con la fila real del servidor.
+  Future<void> _react(int messageId, String emoji) async {
+    setState(() {
+      final list =
+          List<Map<String, dynamic>>.from(_reactions[messageId] ?? []);
+      final i = list.indexWhere((r) => r['uid'] == _svc.myUid);
+      if (i >= 0 && list[i]['emoji'] == emoji) {
+        list.removeAt(i);
+      } else if (i >= 0) {
+        list[i] = {...list[i], 'emoji': emoji};
+      } else {
+        list.add(
+            {'message_id': messageId, 'uid': _svc.myUid, 'emoji': emoji});
+      }
+      if (list.isEmpty) {
+        _reactions.remove(messageId);
+      } else {
+        _reactions[messageId] = list;
+      }
+    });
+    try {
+      await _svc.toggleDmReaction(messageId, emoji);
+    } catch (_) {
+      _refreshReactionsFor(messageId);
+    }
+  }
+
+  /// Aplica un cambio en vivo de dm_reactions al mapa local.
+  /// En los borrados, filaAnterior solo trae el id de la fila:
+  /// se busca en qué mensaje estaba y se quita de ahí.
+  void _applyReactionEvent(PostgresChangeEvent event,
+      Map<String, dynamic> newRow, Map<String, dynamic> oldRow) {
+    if (!mounted) return;
+    setState(() {
+      if (event == PostgresChangeEvent.delete) {
+        final rid = oldRow['id'];
+        for (final list in _reactions.values) {
+          list.removeWhere((r) => r['id'] == rid);
+        }
+        _reactions.removeWhere((_, v) => v.isEmpty);
+        return;
+      }
+      final mid = newRow['message_id'];
+      if (mid is! int || !_knownIds.contains(mid)) return;
+      final list =
+          List<Map<String, dynamic>>.from(_reactions[mid] ?? []);
+      list.removeWhere((r) => r['uid'] == newRow['uid']);
+      list.add(newRow);
+      _reactions[mid] = list;
+    });
+  }
+
+  /// Chips compactos bajo un mensaje: emoji (+ conteo si hay
+  /// más de una del mismo tipo), con mi reacción destacada.
+  /// Tocar un chip aplica el mismo toggle: si es mi reacción,
+  /// la quita; si es otra, pasa a ser la mía.
+  Widget _reactionChips(int messageId) {
+    final list = _reactions[messageId]!;
+    final counts = <String, int>{};
+    for (final r in list) {
+      final e = r['emoji'] as String;
+      counts[e] = (counts[e] ?? 0) + 1;
+    }
+    final mine = _myReaction(messageId);
+    return Padding(
+      padding: const EdgeInsets.only(top: 3),
+      child: Wrap(
+        spacing: 5,
+        children: [
+          for (final e in OnechatService.dmReactionEmojis)
+            if (counts[e] != null)
+              GestureDetector(
+                onTap: () => _react(messageId, e),
+                child: Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                  decoration: BoxDecoration(
+                    color: mine == e
+                        ? Theme.of(context).colorScheme.primaryContainer
+                        : Theme.of(context)
+                            .colorScheme
+                            .surfaceContainerHighest,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Text(
+                    counts[e]! > 1 ? '$e ${counts[e]}' : e,
+                    style: const TextStyle(fontSize: 12.5),
+                  ),
+                ),
+              ),
+        ],
+      ),
+    );
+  }
+
   void _jumpToBottom() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (_scroll.hasClients) {
@@ -432,6 +632,8 @@ class _DmChatPageState extends State<DmChatPage>
     if (cvc != null) _svc.unsubscribe(cvc);
     final ch = _channel;
     if (ch != null) _svc.unsubscribe(ch);
+    final rch = _reactionsChannel;
+    if (rch != null) _svc.unsubscribe(rch);
     final gch = _gameChannel;
     if (gch != null) _svc.unsubscribe(gch);
     _input.dispose();
@@ -1317,8 +1519,7 @@ class _DmChatPageState extends State<DmChatPage>
                               ? widget.myProfile['nickname_color'] as String?
                               : widget.other['nickname_color'] as String?;
                           return GestureDetector(
-                            onLongPress: () => _translateMenu(
-                                m['id'] as int, m['body'] as String? ?? ''),
+                            onLongPress: () => _translateMenu(m),
                             child: Padding(
                             padding: const EdgeInsets.symmetric(vertical: 4),
                             child: Column(
@@ -1368,6 +1569,10 @@ class _DmChatPageState extends State<DmChatPage>
                                         onPlay: (id) => setState(
                                             () => _floatVideo = id)),
                                   ),
+                                if (m['kind'] == 'text' &&
+                                    (_reactions[m['id']] ?? const [])
+                                        .isNotEmpty)
+                                  _reactionChips(m['id'] as int),
                               ],
                             ),
                           ),
