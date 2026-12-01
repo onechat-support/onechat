@@ -26,6 +26,22 @@ List<Widget> rankIcons({
   double size = 15,
 }) {
   final icons = <Widget>[];
+  // Pastilla «BOT» de UNO, el bot anfitrión (v1.31): va primera
+  // y es inconfundible — el bot siempre se identifica como bot.
+  if (profile?['uid'] == AppConfig.botUid) {
+    icons.add(Container(
+      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+      decoration: BoxDecoration(
+        color: OneChatColors.primary,
+        borderRadius: BorderRadius.circular(6),
+      ),
+      child: Text('BOT',
+          style: TextStyle(
+              fontSize: size - 4,
+              fontWeight: FontWeight.bold,
+              color: Colors.black)),
+    ));
+  }
   final role = profile?['global_role'] as String?;
   final memberRole = member?['role'] as String?;
   if (role == 'staff') {

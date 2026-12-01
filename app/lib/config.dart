@@ -8,7 +8,12 @@
 class AppConfig {
   /// Sello visible de la versión (Perfil): sirve para confirmar
   /// qué tan fresca es la copia que el navegador está ejecutando.
-  static const appVersion = '2026.11.30.1';
+  static const appVersion = '2026.11.30.2';
+
+  /// uid de UNO, el bot anfitrión (v1.31): la app lo reconoce
+  /// para mostrar su pastilla «BOT» junto al nickname. UNO se
+  /// identifica siempre como bot; jamás finge ser un usuario.
+  static const botUid = 'f8b3165e-193a-41ad-b6eb-bc358691b780';
 
   /// Sitio oficial (lugar web definitivo): portada, Comunidad
   /// y páginas personales con Galería en `/u/<nickname>`.

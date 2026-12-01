@@ -13,6 +13,9 @@ app/ios/Pods/
 .alpha/session.json
 .alpha/state.json
 
+# Sesión del bot anfitrión UNO (no versionar)
+.bot/
+
 # Firma de release de Android (keystore y contraseñas)
 .signing/
 app/android/key.properties

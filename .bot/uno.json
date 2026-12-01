@@ -1,0 +1,7 @@
+{
+  "account": "UNO",
+  "uid": "f8b3165e-193a-41ad-b6eb-bc358691b780",
+  "type": "auth-anonima (patron PruebaZeth)",
+  "session_file": ".bot/session.json",
+  "note": "El alta por correo esta caida en Auth (SMTP) para todos los registros; convertir cuando se repare."
+}
