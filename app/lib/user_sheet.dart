@@ -559,12 +559,6 @@ class _UserSheetState extends State<_UserSheet> {
               ),
             ],
           ),
-          // Logros ganados (v1.37): medallas bajo el encabezado;
-          // al tocar una, su nombre y descripción.
-          if (_achievements.isNotEmpty) ...[
-            const SizedBox(height: 16),
-            AchievementBadgeRow(rows: _achievements),
-          ],
           // Galería grande justo bajo el nick (pedido de Mario,
           // 2026-11-27), antes de la bio.
           if (_gallery.isNotEmpty) ...[
@@ -573,6 +567,14 @@ class _UserSheetState extends State<_UserSheet> {
                 style: const TextStyle(fontWeight: FontWeight.bold)),
             const SizedBox(height: 8),
             _GalleryCarousel(photos: _gallery),
+          ],
+          // Logros ganados (v1.37): medallas BAJO la Galería
+          // (regla de Mario, 2026-12-01: la foto del usuario
+          // siempre primero; las insignias, después). Al tocar
+          // una, su nombre y descripción.
+          if (_achievements.isNotEmpty) ...[
+            const SizedBox(height: 16),
+            AchievementBadgeRow(rows: _achievements),
           ],
           if ((p['bio'] as String?)?.isNotEmpty == true) ...[
             const SizedBox(height: 14),

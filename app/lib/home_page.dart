@@ -1121,10 +1121,6 @@ class _ProfileTabState extends State<_ProfileTab> {
           ],
         ),
         const SizedBox(height: 22),
-        // Mis logros (v1.37): la vitrina de insignias, sobre
-        // la Galería.
-        AchievementsShowcase(profile: widget.profile),
-        const SizedBox(height: 22),
         // Galería grande y deslizable entre el nick y la barra de
         // colores (pedido de Mario, 2026-11-27): fotos a ancho
         // completo que se recorren con el dedo.
@@ -1191,6 +1187,11 @@ class _ProfileTabState extends State<_ProfileTab> {
           ),
         ),
         ],
+        const SizedBox(height: 22),
+        // Mis logros (v1.37): la vitrina de insignias, BAJO la
+        // Galería (regla de Mario, 2026-12-01: la foto del
+        // usuario siempre primero; las insignias, después).
+        AchievementsShowcase(profile: widget.profile),
         const SizedBox(height: 22),
         Text(t('profile.color'),
             style: const TextStyle(fontWeight: FontWeight.bold)),
