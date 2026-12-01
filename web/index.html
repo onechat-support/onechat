@@ -150,13 +150,6 @@
     <div class="chips" id="roomChips"><span class="empty">Cargando salas…</span></div>
   </section>
 
-  <!-- COMUNIDAD -->
-  <section class="block">
-    <h2>La comunidad</h2>
-    <p class="sub">Personas reales, con su página y su galería. <a href="comunidad.html">Ver el directorio completo →</a></p>
-    <div class="grid" id="communityGrid"><div class="empty">Cargando comunidad…</div></div>
-  </section>
-
   <!-- EARLY EN CIFRAS (panel temporal: se retira al cerrar el Early) -->
   <section class="block" id="earlyStats">
     <h2>El acceso anticipado, en cifras</h2>
@@ -169,11 +162,11 @@
         <div class="stat-label">llevamos en Early Access</div>
       </div>
       <div class="stat">
-        <div class="stat-num">9</div>
+        <div class="stat-num">13</div>
         <div class="stat-label">errores encontrados</div>
       </div>
       <div class="stat">
-        <div class="stat-num">9</div>
+        <div class="stat-num">13</div>
         <div class="stat-label">errores resueltos</div>
       </div>
       <div class="stat">
@@ -419,31 +412,8 @@ await ensureSession();
   }
 }
 
-// Comunidad: registrados, en línea primero, luego recientes.
-{
-  const { data: people } = await db.from("profiles")
-    .select("nickname, nickname_color, country, bio, last_seen_at, created_at")
-    .eq("is_guest", false).eq("show_in_directory", true)
-    .order("created_at", { ascending: false }).limit(60);
-  const grid = document.getElementById("communityGrid");
-  if (people?.length) {
-    const sorted = [...people].sort((a, b) =>
-      (isOnline(b.last_seen_at) - isOnline(a.last_seen_at)) ||
-      (new Date(b.created_at) - new Date(a.created_at)));
-    grid.innerHTML = sorted.slice(0, 8).map(p => `
-      <a class="ucard" href="u/${encodeURIComponent(p.nickname)}">
-        <div class="avatar" style="background:${colorFor(p.nickname)}">${esc(initialOf(p.nickname))}</div>
-        <div class="nick" style="color:${esc(p.nickname_color || "#17233b")}">${esc(p.nickname)}</div>
-        <div class="meta">${esc(p.country || "")}</div>
-        ${isOnline(p.last_seen_at)
-          ? '<div class="online-tag">● En línea</div>'
-          : `<div class="meta">Última vez: ${esc(lastSeenText(p.last_seen_at))}</div>`}
-        ${p.bio ? `<div class="bio">${esc(p.bio)}</div>` : ""}
-      </a>`).join("");
-  } else {
-    grid.innerHTML = '<div class="empty">La comunidad está naciendo. ¡Sé de los primeros!</div>';
-  }
-}
+// (La comunidad registrada ya no se muestra en la portada:
+// vive solo en la pestaña Comunidad — comunidad.html.)
 </script>
 </body>
 </html>

@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart' as fservices;
 import 'package:material_ui/material_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -53,6 +55,18 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   RealtimeChannel? _msgChannel;
   RealtimeChannel? _presenceChannel;
   RealtimeChannel? _whisperChannel;
+
+  // Desconexión visible: la fila 'leave' que inserta quien sale
+  // solo llega si su dispose() alcanza a completarse; si cierra
+  // la pestaña o pierde la conexión, nunca se inserta y la sala
+  // no se entera. Como red de seguridad, la presencia detecta
+  // la salida y, tras una gracia de 8 s (que absorbe refrescos
+  // y cambios de pestaña), pinta una línea de sistema LOCAL
+  // equivalente a la real; si la fila real llega, la local se
+  // retira para no duplicar.
+  final Map<String, Timer> _leaveTimers = {};
+  Map<String, String> _presenceNicks = {};
+  bool _presenceBaseline = false;
   Map<String, dynamic>? _whisperTo;
   bool _loading = true;
   bool _sending = false;
@@ -334,6 +348,11 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       final id = row['id'];
       if (id is int && _knownIds.contains(id)) return; // ya lo mostré (eco)
       if (_isBlocked(row)) return;
+      if (row['kind'] == 'system' && row['body'] == 'leave') {
+        // La salida de este usuario ya quedó registrada con su
+        // fila real: la vía local sobra (ver _noteRealLeave).
+        _noteRealLeave(row['sender_uid'] as String?);
+      }
       if (row['sender_uid'] != _svc.myUid && row['kind'] == 'text') {
         _soundForIncoming(row);
       }
@@ -371,6 +390,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       },
       onSync: (occupants) {
         if (!mounted) return;
+        _trackDepartures(occupants);
         setState(() => _occupants = occupants);
       },
     );
@@ -395,6 +415,69 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     return s != null && _blocked.contains(s);
   }
 
+  /// Detecta salidas de la presencia de la sala. La primera
+  /// sincronización solo fija la foto inicial. Después, quien
+  /// desaparece arranca una gracia de 8 s: si vuelve dentro de
+  /// ese lapso (refresco, cambio de pestaña) no se pinta nada;
+  /// si no vuelve, se agrega una línea de sistema LOCAL «se
+  /// desconectó» (no se guarda en la base; se pinta con el
+  /// mismo _systemTile y respeta el mismo ajuste
+  /// show_system_notices que las filas reales).
+  void _trackDepartures(List<Map<String, dynamic>> occupants) {
+    final now = <String, String>{};
+    for (final o in occupants) {
+      final uid = o['uid'] as String?;
+      if (uid != null) now[uid] = o['nickname'] as String? ?? '···';
+    }
+    if (!_presenceBaseline) {
+      _presenceBaseline = true;
+      _presenceNicks = now;
+      return;
+    }
+    // Quien está presente cancela cualquier gracia pendiente.
+    for (final uid in now.keys) {
+      _leaveTimers.remove(uid)?.cancel();
+    }
+    // Quien ya no está arranca su gracia (una sola vez).
+    for (final e in _presenceNicks.entries) {
+      final uid = e.key;
+      if (uid == _svc.myUid || now.containsKey(uid)) continue;
+      if (_leaveTimers.containsKey(uid)) continue;
+      final nick = e.value;
+      _leaveTimers[uid] = Timer(const Duration(seconds: 8), () {
+        _leaveTimers.remove(uid);
+        if (!mounted) return;
+        if (_occupants.any((o) => o['uid'] == uid)) return;
+        setState(() {
+          _messages.add({
+            'id': -DateTime.now().microsecondsSinceEpoch,
+            'room_id': _roomId,
+            'sender_uid': uid,
+            'sender_nickname': nick,
+            'kind': 'system',
+            'body': '',
+            '_local_system': 'leave',
+          });
+        });
+        _jumpToBottom();
+      });
+    }
+    _presenceNicks = now;
+  }
+
+  /// Llegó la fila real «se desconectó» de alguien (la vía de
+  /// dispose): se cancela su gracia y, si la línea local ya se
+  /// había pintado, se retira para no mostrar la salida dos
+  /// veces.
+  void _noteRealLeave(String? uid) {
+    if (uid == null || uid == _svc.myUid) return;
+    _leaveTimers.remove(uid)?.cancel();
+    if (!mounted) return;
+    final i = _messages.indexWhere(
+        (m) => m['_local_system'] == 'leave' && m['sender_uid'] == uid);
+    if (i >= 0) setState(() => _messages.removeAt(i));
+  }
+
   void _jumpToBottom() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (_scroll.hasClients) {
@@ -407,6 +490,10 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     setWakelock(false);
+    for (final timer in _leaveTimers.values) {
+      timer.cancel();
+    }
+    _leaveTimers.clear();
     // Punto 12: aviso «se desconectó» (mejor esfuerzo al salir).
     if (_myMember?['banned_at'] == null) {
       _svc.sendSystemNotice(_roomId, 'leave');
@@ -427,7 +514,11 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   /// Aviso del sistema dentro de la sala (punto 12): centrado y
   /// discreto. Las sanciones NO muestran el nick del castigado.
   Widget _systemTile(Map<String, dynamic> m) {
-    final code = m['body'] as String? ?? '';
+    // Las líneas locales de desconexión (presencia) traen el
+    // código en '_local_system' y el cuerpo vacío, para que
+    // nunca choquen con el reemplazo del eco de mis mensajes.
+    final code =
+        m['_local_system'] as String? ?? (m['body'] as String? ?? '');
     final nick = m['sender_nickname'] as String? ?? '';
     final text = switch (code) {
       'join' => t('chat.systemJoined', {'nick': nick}),

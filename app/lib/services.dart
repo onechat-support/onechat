@@ -776,6 +776,41 @@ class OnechatService {
     return channel;
   }
 
+  /// Presencia de un privado 1:1: canal propio por conversación
+  /// (`dm-presence-<id>`), espejo de joinPresence. Sirve para el
+  /// encabezado «En línea / Desconectado» y para los avisos
+  /// locales de conexión/desconexión del otro (desconexión
+  /// visible). onSync recibe los ocupantes deduplicados por uid.
+  RealtimeChannel joinDmPresence({
+    required String conversationId,
+    required Map<String, dynamic> me,
+    required void Function(List<Map<String, dynamic>> occupants) onSync,
+  }) {
+    final channel = _db.channel(
+      'dm-presence-$conversationId',
+      opts: RealtimeChannelConfig(key: myUid!),
+    );
+    channel
+        .onPresenceSync((payload) {
+          final seen = <String>{};
+          final occupants = <Map<String, dynamic>>[];
+          for (final state in channel.presenceState()) {
+            for (final presence in state.presences) {
+              final data = presence.payload;
+              final uid = data['uid'] as String?;
+              if (uid == null || seen.add(uid)) occupants.add(data);
+            }
+          }
+          onSync(occupants);
+        })
+        .subscribe((status, error) async {
+          if (status == RealtimeSubscribeStatus.subscribed) {
+            await channel.track(me);
+          }
+        });
+    return channel;
+  }
+
   // ---------- Status (notificaciones) ----------
 
   Future<List<Map<String, dynamic>>> fetchNotifications({int limit = 50}) async {

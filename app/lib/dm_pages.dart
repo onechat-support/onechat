@@ -200,6 +200,19 @@ class _DmChatPageState extends State<DmChatPage>
   // dm_reactions ({id, emoji, uid}) de los mensajes cargados.
   final Map<int, List<Map<String, dynamic>>> _reactions = {};
   RealtimeChannel? _reactionsChannel;
+
+  // Desconexión visible en el privado: presencia propia de la
+  // conversación (canal 'dm-presence-<id>'). El encabezado
+  // muestra «En línea / Desconectado» al instante; en el hilo,
+  // la línea local «se desconectó» espera una gracia de 8 s
+  // por si el otro solo refrescó la página o cambió de
+  // pestaña, y si vuelve se pinta «se conectó».
+  RealtimeChannel? _dmPresenceChannel;
+  bool? _otherOnline;
+  bool? _otherPresent;
+  bool _dmLeftLineShown = false;
+  Timer? _dmLeaveTimer;
+
   bool _loading = true;
   bool _sending = false;
 
@@ -357,6 +370,14 @@ class _DmChatPageState extends State<DmChatPage>
     _reactionsChannel =
         _svc.subscribeDmReactions(widget.conversationId, _applyReactionEvent);
     _loadReactions();
+    _dmPresenceChannel = _svc.joinDmPresence(
+      conversationId: widget.conversationId,
+      me: {
+        'uid': _svc.myUid,
+        'nickname': widget.myProfile['nickname'],
+      },
+      onSync: _onDmPresence,
+    );
   }
 
   /// Mantener presionado un mensaje privado: UNA sola hoja con
@@ -613,6 +634,61 @@ class _DmChatPageState extends State<DmChatPage>
     );
   }
 
+  /// Sincronización de la presencia del privado. El
+  /// encabezado se actualiza al instante; las líneas del hilo
+  /// usan la máquina de estados con gracia: la primera
+  /// sincronización es la foto inicial (sin líneas), la salida
+  /// espera 8 s antes de pintarse y el regreso solo se pinta
+  /// si la salida ya se había pintado.
+  void _onDmPresence(List<Map<String, dynamic>> occupants) {
+    if (!mounted) return;
+    final online = occupants.any((o) => o['uid'] == _otherUid);
+    setState(() => _otherOnline = online);
+    if (_otherPresent == null) {
+      _otherPresent = online;
+      return;
+    }
+    if (online == _otherPresent) return;
+    if (online) {
+      _dmLeaveTimer?.cancel();
+      _dmLeaveTimer = null;
+      _otherPresent = true;
+      if (_dmLeftLineShown) {
+        _dmLeftLineShown = false;
+        _appendDmSystemLine('join');
+      }
+    } else {
+      _otherPresent = false;
+      _dmLeaveTimer?.cancel();
+      _dmLeaveTimer = Timer(const Duration(seconds: 8), () {
+        _dmLeaveTimer = null;
+        if (!mounted || _otherPresent != false) return;
+        _dmLeftLineShown = true;
+        _appendDmSystemLine('leave');
+      });
+    }
+  }
+
+  /// Línea de sistema LOCAL del privado (no se guarda en la
+  /// base): conexión/desconexión del otro, con el mismo estilo
+  /// discreto de las salas. El cuerpo va vacío y el código en
+  /// '_local_system', para que nunca choque con el reemplazo
+  /// del eco de mis mensajes ni con reacciones/copia/traducción
+  /// (que solo actúan sobre mensajes reales de texto).
+  void _appendDmSystemLine(String code) {
+    setState(() {
+      _messages.add({
+        'id': -DateTime.now().microsecondsSinceEpoch,
+        'conversation_id': widget.conversationId,
+        'sender_uid': _otherUid,
+        'body': '',
+        'kind': 'system',
+        '_local_system': code,
+      });
+    });
+    _jumpToBottom();
+  }
+
   void _jumpToBottom() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (_scroll.hasClients) {
@@ -626,6 +702,9 @@ class _DmChatPageState extends State<DmChatPage>
     WidgetsBinding.instance.removeObserver(this);
     setWakelock(false);
     _cineTicker?.cancel();
+    _dmLeaveTimer?.cancel();
+    final pch = _dmPresenceChannel;
+    if (pch != null) _svc.unsubscribe(pch);
     final cc = _cineChannel;
     if (cc != null) _svc.unsubscribe(cc);
     final cvc = _cineConvChannel;
@@ -1445,8 +1524,34 @@ class _DmChatPageState extends State<DmChatPage>
                 style: TextStyle(
                     color:
                         nickColor(widget.other['nickname_color'] as String?))),
-            Text(t('dm.privateChat'),
-                style: const TextStyle(fontSize: 12)),
+            // Estado en vivo del otro (presencia del privado):
+            // antes de la primera sincronización se mantiene el
+            // rótulo genérico; después, punto + En línea /
+            // Desconectado, sin gracia (es solo el encabezado).
+            if (_otherOnline == null)
+              Text(t('dm.privateChat'),
+                  style: const TextStyle(fontSize: 12))
+            else
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    width: 8,
+                    height: 8,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: _otherOnline!
+                          ? const Color(0xFF43D17C)
+                          : Colors.grey,
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Text(
+                    _otherOnline! ? t('dm.online') : t('dm.offline'),
+                    style: const TextStyle(fontSize: 12),
+                  ),
+                ],
+              ),
           ],
         ),
       ),
@@ -1480,6 +1585,31 @@ class _DmChatPageState extends State<DmChatPage>
                         itemCount: _messages.length,
                         itemBuilder: (context, i) {
                           final m = _messages[i];
+                          if (m['kind'] == 'system') {
+                            // Línea local de conexión/desconexión
+                            // del otro (presencia del privado).
+                            return Padding(
+                              padding:
+                                  const EdgeInsets.symmetric(vertical: 5),
+                              child: Center(
+                                child: Text(
+                                  t(
+                                      m['_local_system'] == 'join'
+                                          ? 'chat.systemJoined'
+                                          : 'chat.systemLeft',
+                                      {'nick': otherNick}),
+                                  textAlign: TextAlign.center,
+                                  style: TextStyle(
+                                    fontSize: 12.5,
+                                    fontStyle: FontStyle.italic,
+                                    color: Theme.of(context)
+                                        .colorScheme
+                                        .onSurfaceVariant,
+                                  ),
+                                ),
+                              ),
+                            );
+                          }
                           if (m['kind'] == 'nudge') {
                             final mineN = m['sender_uid'] == _svc.myUid;
                             return Padding(
