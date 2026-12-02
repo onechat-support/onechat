@@ -363,11 +363,32 @@ class _NicknameSetupPageState extends State<NicknameSetupPage> {
     );
   }
 
+  /// La sesión se cerró antes de guardar el nickname: se muestra
+  /// el aviso amable un momento y se vuelve a la pantalla de
+  /// acceso, en vez de dejar a la persona atrapada con un error
+  /// técnico (error n.º 15 del Early, 2026-12-01).
+  Future<void> _sessionExpiredExit() async {
+    setState(() {
+      _busy = false;
+      _error = t('auth.sessionExpired');
+    });
+    await Future<void>.delayed(const Duration(seconds: 2));
+    if (!mounted) return;
+    Navigator.of(context).pushAndRemoveUntil(
+      MaterialPageRoute(builder: (_) => const WelcomePage()),
+      (_) => false,
+    );
+  }
+
   Future<void> _submit() async {
     final nick = _nick.text.trim();
     final invalid = OnechatService.validateNickname(nick);
     if (invalid != null) {
       setState(() => _error = invalid);
+      return;
+    }
+    if (_svc.currentUser == null) {
+      await _sessionExpiredExit();
       return;
     }
     setState(() {
@@ -383,6 +404,10 @@ class _NicknameSetupPageState extends State<NicknameSetupPage> {
       );
     } catch (e) {
       if (!mounted) return;
+      if (e.toString().contains(t('auth.sessionExpired'))) {
+        await _sessionExpiredExit();
+        return;
+      }
       setState(() {
         _busy = false;
         _error = e is Exception &&
@@ -427,6 +452,15 @@ class _NicknameSetupPageState extends State<NicknameSetupPage> {
                     decoration: InputDecoration(
                       labelText: t('auth.nickname'),
                       prefixIcon: const Icon(Icons.alternate_email),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    t('svc.nicknameRules'),
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 13,
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
                     ),
                   ),
                   const SizedBox(height: 20),

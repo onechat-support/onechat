@@ -69,6 +69,7 @@ const _es = {
   'auth.create': 'CREAR CUENTA',
   'auth.creating': 'Creando…',
   'auth.nicknameTaken': 'Ese nickname ya está en uso. Prueba con otro.',
+  'auth.sessionExpired': 'Tu sesión se cerró. Vuelve a entrar, por favor.',
   'auth.useExistingAccount': '¿Ya tienes una cuenta? Salir y entrar con ella',
   'auth.newPasswordTitle': 'Nueva contraseña',
   'auth.newPasswordBody':
@@ -679,6 +680,7 @@ const _en = {
   'auth.create': 'CREATE ACCOUNT',
   'auth.creating': 'Creating…',
   'auth.nicknameTaken': 'That nickname is already taken. Try another one.',
+  'auth.sessionExpired': 'Your session ended. Please sign in again.',
   'auth.useExistingAccount': 'Already have an account? Sign out and sign in with it',
   'auth.newPasswordTitle': 'New password',
   'auth.newPasswordBody':

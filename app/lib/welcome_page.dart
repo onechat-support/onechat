@@ -267,6 +267,15 @@ class _WelcomePageState extends State<WelcomePage> {
                       prefixIcon: const Icon(Icons.alternate_email),
                     ),
                   ),
+                  const SizedBox(height: 8),
+                  Text(
+                    t('svc.nicknameRules'),
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 13,
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    ),
+                  ),
                   if (_needsPassword) ...[
                     const SizedBox(height: 14),
                     TextField(
@@ -310,7 +319,11 @@ class _WelcomePageState extends State<WelcomePage> {
                     Text(
                       _error!,
                       textAlign: TextAlign.center,
-                      style: const TextStyle(color: OneChatColors.mention),
+                      style: const TextStyle(
+                        color: OneChatColors.mention,
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
                   ],
                   if (_info != null) ...[

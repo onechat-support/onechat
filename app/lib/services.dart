@@ -269,7 +269,10 @@ class OnechatService {
   }
 
   Future<Map<String, dynamic>> completeProfile(String nickname) async {
-    final user = currentUser!;
+    final user = currentUser;
+    // Si la sesión se cayó antes de guardar el nickname, se avisa
+    // con un mensaje amable en vez de un error técnico (2026-12-01).
+    if (user == null) throw Exception(t('auth.sessionExpired'));
     return _createProfileWithClaim(
       uid: user.id,
       nickname: nickname,
