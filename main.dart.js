@@ -110688,7 +110688,7 @@ c.push(A.e8(B.PM,A.u(A.i("profile.signOut",B.e),j,j,j,j,j,j),k.gayf()))
 c.push(B.fz)
 c.push(A.b3Y(B.Pr,A.u(A.i("profile.deleteAccount",B.e),j,j,j,B.py,j,j),k.gakm()))
 c.push(B.kX)
-c.push(A.cZ(A.u("ONEchat \xb7 v2026.12.01.8",j,j,j,A.bA(j,j,A.R(a0).ax.k3.cf(0.45),j,j,j,j,j,j,j,j,12,j,j,j,j,j,!0,j,j,j,j,j,j,j,j),j,j),j,j))
+c.push(A.cZ(A.u("ONEchat \xb7 v2026.12.01.9",j,j,j,A.bA(j,j,A.R(a0).ax.k3.cf(0.45),j,j,j,j,j,j,j,j,12,j,j,j,j,j,!0,j,j,j,j,j,j,j,j),j,j),j,j))
 return A.kO(c,j,B.n7,j,!1)}}
 A.aLI.prototype={
 $0(){return this.a.z=$.OS().a},
@@ -113501,7 +113501,7 @@ p=t.z
 n=B.f
 m=A
 s=3
-return A.f(o.dE("submit_report",A.B(["p_kind",b,"p_target",d,"p_room",c,"p_description",a,"p_app_version","2026.12.01.8"],t.N,p),p),$async$Cn)
+return A.f(o.dE("submit_report",A.B(["p_kind",b,"p_target",d,"p_room",c,"p_description",a,"p_app_version","2026.12.01.9"],t.N,p),p),$async$Cn)
 case 3:q=n.ed(m.f2(f))
 s=1
 break
