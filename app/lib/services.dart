@@ -963,6 +963,10 @@ class OnechatService {
         .select()
         .eq('user_a', a)
         .eq('user_b', b)
+        // v1.38: la pareja solo casa con el 1:1. Si ese privado
+        // se convirtió en grupo, un privado nuevo entre los dos
+        // crea OTRA conversación kind='dm'.
+        .eq('kind', 'dm')
         .limit(1);
     if (existing.isNotEmpty) return existing.first;
     return await _db
@@ -973,25 +977,48 @@ class OnechatService {
   }
 
   /// Mis conversaciones con: el perfil del otro, el último mensaje y
-  /// cuántos privados suyos tengo sin leer.
+  /// cuántos privados suyos tengo sin leer. Desde v1.38 la lista
+  /// también trae mis GRUPOS (kind='group'): la RLS ya limita la
+  /// consulta a las conversaciones donde participo (pareja o
+  /// miembro), así que no hace falta filtrar por la pareja. Cada
+  /// grupo viene con 'members' (perfiles de sus miembros) y
+  /// 'member_count'; cada 1:1, con 'other' como siempre.
   Future<List<Map<String, dynamic>>> fetchConversations() async {
     final me = myUid!;
     final convs = await _db
         .from('conversations')
         .select()
-        .or('user_a.eq.$me,user_b.eq.$me')
         .order('created_at', ascending: false);
     final result = <Map<String, dynamic>>[];
     if (convs.isEmpty) return result;
-    final otherUids = <String>{};
     final convIds = <String>[];
+    final groupIds = <String>[];
+    final wantedUids = <String>{};
     for (final c in convs) {
-      final other = c['user_a'] == me ? c['user_b'] : c['user_a'];
-      otherUids.add(other as String);
       convIds.add(c['id'] as String);
+      if (c['kind'] == 'group') {
+        groupIds.add(c['id'] as String);
+      } else {
+        wantedUids
+            .add((c['user_a'] == me ? c['user_b'] : c['user_a']) as String);
+      }
     }
-    final profiles = await profilesByUids(otherUids.toList());
-    final profileById = {for (final p in profiles) p['uid'] as String: p};
+    // Miembros de mis grupos (la RLS solo deja ver los grupos
+    // donde participo).
+    final membersByConv = <String, List<Map<String, dynamic>>>{};
+    if (groupIds.isNotEmpty) {
+      final mrows = await _db
+          .from('conversation_members')
+          .select()
+          .inFilter('conversation_id', groupIds)
+          .order('joined_at', ascending: true);
+      for (final m in mrows) {
+        membersByConv
+            .putIfAbsent(m['conversation_id'] as String, () => [])
+            .add(m);
+        wantedUids.add(m['uid'] as String);
+      }
+    }
     // Últimos mensajes de todas mis conversaciones en una consulta.
     final recent = await _db
         .from('direct_messages')
@@ -1007,16 +1034,40 @@ class OnechatService {
       if (m['sender_uid'] != me && m['read_at'] == null) {
         unreadByConv[cid] = (unreadByConv[cid] ?? 0) + 1;
       }
+      final last = lastByConv[cid];
+      if (last != null) wantedUids.add(last['sender_uid'] as String);
     }
+    final profiles = await profilesByUids(wantedUids.toList());
+    final profileById = {for (final p in profiles) p['uid'] as String: p};
     for (final c in convs) {
       final cid = c['id'] as String;
-      final other = c['user_a'] == me ? c['user_b'] : c['user_a'];
-      result.add({
-        ...c,
-        'other': profileById[other],
-        'last': lastByConv[cid],
-        'unread': unreadByConv[cid] ?? 0,
-      });
+      if (c['kind'] == 'group') {
+        final members = <Map<String, dynamic>>[];
+        for (final m in membersByConv[cid] ?? const []) {
+          final p = profileById[m['uid']];
+          if (p != null) {
+            members.add({...p, 'joined_at': m['joined_at']});
+          }
+        }
+        result.add({
+          ...c,
+          'members': members,
+          'member_count': members.length,
+          'last': lastByConv[cid],
+          'last_sender': lastByConv[cid] == null
+              ? null
+              : profileById[lastByConv[cid]!['sender_uid']],
+          'unread': unreadByConv[cid] ?? 0,
+        });
+      } else {
+        final other = c['user_a'] == me ? c['user_b'] : c['user_a'];
+        result.add({
+          ...c,
+          'other': profileById[other],
+          'last': lastByConv[cid],
+          'unread': unreadByConv[cid] ?? 0,
+        });
+      }
     }
     // Primero las conversaciones con actividad más reciente.
     result.sort((x, y) {
@@ -1030,10 +1081,7 @@ class OnechatService {
   /// Total de privados sin leer (para el distintivo de la pestaña).
   Future<int> dmUnreadCount() async {
     final me = myUid!;
-    final convs = await _db
-        .from('conversations')
-        .select('id')
-        .or('user_a.eq.$me,user_b.eq.$me');
+    final convs = await _db.from('conversations').select('id');
     if (convs.isEmpty) return 0;
     final ids = convs.map((c) => c['id'] as String).toList();
     final rows = await _db
@@ -1105,6 +1153,173 @@ class OnechatService {
         'nudge': true,
       },
     });
+  }
+
+  // ---------- Privados grupales (v1.38) ----------
+
+  /// Convierte este 1:1 en grupo (en el lugar, con su historial).
+  /// Idempotente si ya era grupo.
+  Future<void> convertToGroup(String conversationId) async {
+    await _db.rpc('convert_to_group',
+        params: {'p_conversation': conversationId});
+  }
+
+  /// Invita a una persona al grupo. El servidor valida membresía,
+  /// tope de 12 y privados cerrados (lanza 'dm_closed',
+  /// 'group_full', 'already_member', 'already_invited'…).
+  Future<void> inviteToGroup(
+      String conversationId, String inviteeUid) async {
+    await _db.rpc('invite_to_group', params: {
+      'p_conversation': conversationId,
+      'p_invitee': inviteeUid,
+    });
+  }
+
+  /// Mis invitaciones de grupo pendientes, con el rótulo del
+  /// grupo y quién invita (RPC: aún no puedo leer el grupo).
+  Future<List<Map<String, dynamic>>> fetchMyGroupInvites() async {
+    final rows = await _db.rpc('group_my_invites');
+    return List<Map<String, dynamic>>.from(rows as List);
+  }
+
+  /// Acepta o rechaza una invitación. Devuelve la conversación.
+  Future<String> respondGroupInvite(String inviteId, bool accept) async {
+    final r = await _db.rpc('respond_group_invite', params: {
+      'p_invite': inviteId,
+      'p_accept': accept,
+    });
+    return r as String;
+  }
+
+  /// Salgo del grupo (el grupo continúa sin mí).
+  Future<void> leaveGroup(String conversationId) async {
+    await _db.rpc('leave_group',
+        params: {'p_conversation': conversationId});
+  }
+
+  /// Retiro a un miembro (solo el creador del grupo).
+  Future<void> removeGroupMember(
+      String conversationId, String targetUid) async {
+    await _db.rpc('remove_group_member', params: {
+      'p_conversation': conversationId,
+      'p_target': targetUid,
+    });
+  }
+
+  /// Renombro el grupo (solo el creador).
+  Future<void> renameGroup(String conversationId, String title) async {
+    await _db.rpc('rename_group', params: {
+      'p_conversation': conversationId,
+      'p_title': title,
+    });
+  }
+
+  /// Una conversación por su id (con la RLS de participante).
+  Future<Map<String, dynamic>?> fetchConversation(
+      String conversationId) async {
+    final rows = await _db
+        .from('conversations')
+        .select()
+        .eq('id', conversationId)
+        .limit(1);
+    return rows.isEmpty ? null : rows.first;
+  }
+
+  /// Miembros de un grupo con su perfil (orden de llegada).
+  Future<List<Map<String, dynamic>>> fetchGroupMembers(
+      String conversationId) async {
+    final mrows = await _db
+        .from('conversation_members')
+        .select()
+        .eq('conversation_id', conversationId)
+        .order('joined_at', ascending: true);
+    if (mrows.isEmpty) return [];
+    final profiles =
+        await profilesByUids(mrows.map((m) => m['uid'] as String).toList());
+    final byId = {for (final p in profiles) p['uid'] as String: p};
+    final out = <Map<String, dynamic>>[];
+    for (final m in mrows) {
+      final p = byId[m['uid']];
+      if (p != null) {
+        out.add({
+          ...p,
+          'joined_at': m['joined_at'],
+          'invited_by': m['invited_by'],
+        });
+      }
+    }
+    return out;
+  }
+
+  /// Mensaje a un grupo: la fila del mensaje + el aviso de
+  /// privado a cada otro miembro (como el 1:1, pero a todos).
+  Future<Map<String, dynamic>> sendGroupMessage({
+    required String conversationId,
+    required List<String> recipientUids,
+    required String body,
+  }) async {
+    final inserted = await _db
+        .from('direct_messages')
+        .insert({
+          'conversation_id': conversationId,
+          'sender_uid': myUid,
+          'body': body,
+        })
+        .select()
+        .single();
+    final nick = await myNickname();
+    for (final uid in recipientUids) {
+      await _db.from('notifications').insert({
+        'uid': uid,
+        'kind': 'dm',
+        'payload': {
+          'conversation_id': conversationId,
+          'from_uid': myUid,
+          'from_nickname': nick,
+          'group': true,
+        },
+      });
+    }
+    return inserted;
+  }
+
+  /// Zumbido grupal: una sola fila kind='nudge' en la
+  /// conversación (sacude a todos los miembros vía el nivel
+  /// global) + el aviso a cada otro miembro.
+  Future<void> sendGroupNudge({
+    required String conversationId,
+    required List<String> recipientUids,
+  }) async {
+    await _db.from('direct_messages').insert({
+      'conversation_id': conversationId,
+      'sender_uid': myUid,
+      'kind': 'nudge',
+    });
+    final nick = await myNickname();
+    for (final uid in recipientUids) {
+      await _db.from('notifications').insert({
+        'uid': uid,
+        'kind': 'dm',
+        'payload': {
+          'conversation_id': conversationId,
+          'from_uid': myUid,
+          'from_nickname': nick,
+          'nudge': true,
+          'group': true,
+        },
+      });
+    }
+  }
+
+  /// Mis favoritos (perfiles), para el selector de invitaciones.
+  Future<List<Map<String, dynamic>>> fetchFavoriteProfiles() async {
+    final rows = await _db
+        .from('favorites')
+        .select('favorite_uid')
+        .eq('uid', myUid!);
+    if (rows.isEmpty) return [];
+    return profilesByUids(
+        rows.map((r) => r['favorite_uid'] as String).toList());
   }
 
   /// Marca como leídos los privados que me enviaron en esta

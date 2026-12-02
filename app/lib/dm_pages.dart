@@ -14,6 +14,45 @@ import 'theme.dart';
 import 'user_sheet.dart';
 import 'youtube_card.dart';
 
+/// Rótulo visible de un grupo: su título si el creador le puso
+/// uno; si no, «Grupo de <nicks>» con los primeros miembros.
+String groupDisplayTitle(
+    Map<String, dynamic> conv, List<Map<String, dynamic>> members) {
+  final title = conv['title'] as String?;
+  if (title != null && title.trim().isNotEmpty) return title;
+  final nicks = members
+      .take(3)
+      .map((m) => m['nickname'] as String? ?? '···')
+      .join(', ');
+  return t('group.defaultTitle', {'nicks': nicks});
+}
+
+/// Texto de un mensaje de sistema de grupo (kind='system', el
+/// código va en el cuerpo: 'sys:created', 'sys:joined',
+/// 'sys:left', 'sys:removed:<uid>'). [nickOf] resuelve el nick
+/// de un uid (emisor o, en 'removed', el retirado).
+String? groupSystemText(
+    Map<String, dynamic> m, String Function(String uid) nickOf) {
+  final body = m['body'] as String? ?? '';
+  if (!body.startsWith('sys:')) return null;
+  final parts = body.split(':');
+  final code = parts.length > 1 ? parts[1] : '';
+  final sender = m['sender_uid'] as String? ?? '';
+  switch (code) {
+    case 'created':
+      return t('group.created', {'nick': nickOf(sender)});
+    case 'joined':
+      return t('group.joined', {'nick': nickOf(sender)});
+    case 'left':
+      return t('group.memberLeft', {'nick': nickOf(sender)});
+    case 'removed':
+      final target = parts.length > 2 ? parts[2] : '';
+      return t('group.removed', {'nick': nickOf(target)});
+    default:
+      return null;
+  }
+}
+
 String _when(String? iso) {
   if (iso == null) return '';
   final t = DateTime.tryParse(iso)?.toLocal();
@@ -39,6 +78,8 @@ class ConversationsTab extends StatefulWidget {
 class ConversationsTabState extends State<ConversationsTab> {
   final _svc = OnechatService();
   late Future<List<Map<String, dynamic>>> _convs = _svc.fetchConversations();
+  late Future<List<Map<String, dynamic>>> _invites =
+      _svc.fetchMyGroupInvites();
   RealtimeChannel? _inbox;
 
   @override
@@ -61,9 +102,36 @@ class ConversationsTabState extends State<ConversationsTab> {
   /// Recarga pedida desde fuera (al volver a la pestaña).
   void reload() => _reload();
 
-  void _reload() => setState(() => _convs = _svc.fetchConversations());
+  void _reload() => setState(() {
+        _convs = _svc.fetchConversations();
+        _invites = _svc.fetchMyGroupInvites();
+      });
 
   Future<void> _open(Map<String, dynamic> c) async {
+    if (c['kind'] == 'group') {
+      final members =
+          (c['members'] as List?)?.cast<Map<String, dynamic>>() ?? [];
+      await Navigator.of(context).push(
+        MaterialPageRoute(
+          builder: (_) => DmChatPage(
+            conversationId: c['id'] as String,
+            // En grupos no hay «el otro»: la cabecera usa el
+            // rótulo del grupo y los nombres salen de los
+            // miembros; este perfil sintético solo rellena el
+            // parámetro histórico.
+            other: {
+              'uid': '',
+              'nickname': groupDisplayTitle(c, members),
+              'nickname_color': null,
+            },
+            myProfile: widget.myProfile,
+            group: c,
+          ),
+        ),
+      );
+      _reload();
+      return;
+    }
     final other = c['other'] as Map<String, dynamic>?;
     if (other == null) return;
     await Navigator.of(context).push(
@@ -78,11 +146,80 @@ class ConversationsTabState extends State<ConversationsTab> {
     _reload();
   }
 
+  /// Responder una invitación de grupo: al aceptar, el grupo
+  /// aparece en la lista (y se puede abrir al toque).
+  Future<void> _respondInvite(
+      Map<String, dynamic> inv, bool accept) async {
+    try {
+      await _svc.respondGroupInvite(inv['invite_id'] as String, accept);
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text('$e'.contains('group_full')
+              ? t('group.errFull')
+              : t('group.inviteFailed', {'e': '$e'}))));
+    }
+    if (mounted) _reload();
+  }
+
+  /// Tarjetas de invitaciones de grupo pendientes, arriba de la
+  /// lista de conversaciones.
+  Widget _invitesSection() {
+    return FutureBuilder<List<Map<String, dynamic>>>(
+      future: _invites,
+      builder: (context, snap) {
+        final invites = snap.data ?? [];
+        if (invites.isEmpty) return const SizedBox.shrink();
+        return Container(
+          width: double.infinity,
+          color: Theme.of(context).colorScheme.primaryContainer,
+          padding: const EdgeInsets.fromLTRB(14, 10, 14, 4),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(t('group.invitesTitle'),
+                  style: const TextStyle(fontWeight: FontWeight.bold)),
+              for (final inv in invites)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 6),
+                  child: Row(
+                    children: [
+                      const Icon(Icons.group_add, size: 20),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(t('group.inviteCard', {
+                          'nick': inv['inviter_nickname'] as String? ??
+                              '···',
+                          'n': '${inv['member_count'] ?? 0}',
+                        })),
+                      ),
+                      TextButton(
+                        onPressed: () => _respondInvite(inv, true),
+                        child: Text(t('group.accept')),
+                      ),
+                      TextButton(
+                        onPressed: () => _respondInvite(inv, false),
+                        child: Text(t('group.decline')),
+                      ),
+                    ],
+                  ),
+                ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    return FutureBuilder<List<Map<String, dynamic>>>(
-      future: _convs,
-      builder: (context, snap) {
+    return Column(
+      children: [
+        _invitesSection(),
+        Expanded(
+          child: FutureBuilder<List<Map<String, dynamic>>>(
+            future: _convs,
+            builder: (context, snap) {
         if (snap.connectionState != ConnectionState.done) {
           return const Center(child: CircularProgressIndicator());
         }
@@ -120,6 +257,9 @@ class ConversationsTabState extends State<ConversationsTab> {
               final nick = other?['nickname'] as String? ?? '···';
               final lastMine = last != null &&
                   last['sender_uid'] == widget.myProfile['uid'];
+              if (c['kind'] == 'group') {
+                return _groupTile(c, last, unread, lastMine);
+              }
               return ListTile(
                 leading: CircleAvatar(
                   backgroundColor:
@@ -165,23 +305,102 @@ class ConversationsTabState extends State<ConversationsTab> {
             },
           ),
         );
-      },
+            },
+          ),
+        ),
+      ],
+    );
+  }
+
+  /// Fila de un grupo en la lista: rótulo del grupo, n.º de
+  /// miembros y el último mensaje con el nick de su autor
+  /// delante (o «Tú:» si es mío).
+  Widget _groupTile(Map<String, dynamic> c,
+      Map<String, dynamic>? last, int unread, bool lastMine) {
+    final members =
+        (c['members'] as List?)?.cast<Map<String, dynamic>>() ?? [];
+    final title = groupDisplayTitle(c, members);
+    final count = c['member_count'] as int? ?? members.length;
+    final sender = c['last_sender'] as Map<String, dynamic>?;
+    String preview;
+    if (last == null) {
+      preview = t('dm.created');
+    } else if (last['kind'] == 'nudge') {
+      preview = t('dm.nudgePreview');
+    } else if (last['kind'] == 'system') {
+      final body = last['body'] as String? ?? '';
+      preview = body.startsWith('sys:removed')
+          ? t('group.removedPreview')
+          : groupSystemText(
+                  last,
+                  (uid) => uid == last['sender_uid']
+                      ? (sender?['nickname'] as String? ?? '···')
+                      : '···') ??
+              '';
+    } else if (lastMine) {
+      preview = '${t('dm.youPrefix')}${last['body'] ?? ''}';
+    } else {
+      preview = '${sender?['nickname'] ?? '···'}: ${last['body'] ?? ''}';
+    }
+    return ListTile(
+      leading: CircleAvatar(
+        backgroundColor: Theme.of(context).colorScheme.primaryContainer,
+        child: const Icon(Icons.groups, size: 20),
+      ),
+      title: Text(title, style: const TextStyle(fontWeight: FontWeight.bold)),
+      subtitle: Text(
+        preview,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: TextStyle(
+            fontWeight: unread > 0 ? FontWeight.bold : FontWeight.normal),
+      ),
+      trailing: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          Text(
+              _when(last?['created_at'] as String? ??
+                  c['created_at'] as String?),
+              style: const TextStyle(fontSize: 12)),
+          const SizedBox(height: 2),
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(t('group.membersCount', {'n': '$count'}),
+                  style: const TextStyle(fontSize: 11)),
+              if (unread > 0) ...[
+                const SizedBox(width: 6),
+                Badge(label: Text('$unread')),
+              ],
+            ],
+          ),
+        ],
+      ),
+      onTap: () => _open(c),
     );
   }
 }
 
 /// Chat privado 1:1: historial + tiempo real + leídos (Etapa 2).
 /// Solo los dos participantes pueden verlo (RLS).
+/// Desde v1.38 también atiende GRUPOS: si [group] no es null,
+/// la conversación es kind='group' y la página cambia a modo
+/// grupo (miembros, invitaciones, zumbido grupal; sin Gato ni
+/// Cine, que son de pareja). En ese modo [other] es un perfil
+/// sintético con el rótulo del grupo y no se usa como persona.
 class DmChatPage extends StatefulWidget {
   const DmChatPage({
     super.key,
     required this.conversationId,
     required this.other,
     required this.myProfile,
+    this.group,
   });
   final String conversationId;
   final Map<String, dynamic> other;
   final Map<String, dynamic> myProfile;
+  final Map<String, dynamic>? group;
 
   @override
   State<DmChatPage> createState() => _DmChatPageState();
@@ -216,6 +435,37 @@ class _DmChatPageState extends State<DmChatPage>
 
   bool _loading = true;
   bool _sending = false;
+
+  // Privados grupales (v1.38): la conversación (kind/title/
+  // created_by) si es grupo —llega por el constructor o nace al
+  // convertir este 1:1—, sus miembros con perfil, el mapa de
+  // perfiles para pintar el autor de cada mensaje y cuántos
+  // miembros hay en línea (presencia de la conversación).
+  Map<String, dynamic>? _group;
+  List<Map<String, dynamic>> _members = [];
+  final Map<String, Map<String, dynamic>> _profileByUid = {};
+  int? _onlineCount;
+
+  bool get _isGroup => _group != null;
+  bool get _iAmCreator =>
+      _group != null && _group!['created_by'] == _svc.myUid;
+
+  /// Título visible del grupo en esta página.
+  String get _groupTitle =>
+      _group == null ? '' : groupDisplayTitle(_group!, _members);
+
+  /// Uids de los demás miembros (para avisos y zumbido grupal).
+  List<String> get _otherMemberUids => _members
+      .map((m) => m['uid'] as String)
+      .where((u) => u != _svc.myUid)
+      .toList();
+
+  /// Perfil de quien envió un mensaje del grupo (de los
+  /// miembros o del mapa resuelto al cargar el historial).
+  Map<String, dynamic>? _senderProfile(String uid) {
+    if (uid == _svc.myUid) return widget.myProfile;
+    return _profileByUid[uid];
+  }
 
   // Gato 1 vs 1 dentro del privado
   Map<String, dynamic>? _game;
@@ -273,6 +523,7 @@ class _DmChatPageState extends State<DmChatPage>
     setWakelock(true);
     _shakeCtrl = AnimationController(
         vsync: this, duration: const Duration(milliseconds: 550));
+    _group = widget.group;
     _init();
   }
 
@@ -286,6 +537,30 @@ class _DmChatPageState extends State<DmChatPage>
 
   Future<void> _sendNudge() async {
     if (_nudgeCooling) return;
+    if (_isGroup) {
+      // Zumbido grupal: una sola fila en la conversación; el
+      // nivel global sacude la pantalla de cada miembro (su
+      // propio interruptor manda en su teléfono).
+      setState(() => _nudgeCooling = true);
+      _shake();
+      if (_soundOn) playSound('nudge');
+      if (_vibrateOn) buzz();
+      try {
+        await _svc.sendGroupNudge(
+          conversationId: widget.conversationId,
+          recipientUids: _otherMemberUids,
+        );
+        if (mounted) maybeCelebrateAchievementsNow(_svc, context);
+      } catch (e) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+              content: Text(t('chat.sendFailed', {'e': '$e'}))));
+        }
+      }
+      await Future.delayed(const Duration(seconds: 20));
+      if (mounted) setState(() => _nudgeCooling = false);
+      return;
+    }
     // Si el otro desactivó los zumbidos, ni lo intentamos.
     if (!await _svc.canNudge(_otherUid)) {
       if (!mounted) return;
@@ -332,17 +607,36 @@ class _DmChatPageState extends State<DmChatPage>
       _loading = false;
     });
     _jumpToBottom();
-    _loadGame();
-    _loadCine();
-    // La invitación de cine aparece en vivo aunque ya estés
-    // dentro del privado (no genera ningún mensaje).
-    _cineConvChannel =
-        _svc.subscribeConversationCine(widget.conversationId, () {
-      if (mounted) _loadCine();
-    });
-    _channel = _svc.subscribeDirectMessages(widget.conversationId, (row) {
+    if (_isGroup) {
+      // Grupo: miembros + perfiles de quienes aparecen en el
+      // historial (autores y retirados de los mensajes de
+      // sistema). Sin Gato ni Cine: son de pareja.
+      await _loadMembers();
+      await _resolveMessageProfiles(rows);
+    } else {
       _loadGame();
       _loadCine();
+      // La invitación de cine aparece en vivo aunque ya estés
+      // dentro del privado (no genera ningún mensaje).
+      _cineConvChannel =
+          _svc.subscribeConversationCine(widget.conversationId, () {
+        if (mounted) _loadCine();
+      });
+    }
+    _channel = _svc.subscribeDirectMessages(widget.conversationId, (row) {
+      if (!_isGroup) {
+        _loadGame();
+        _loadCine();
+      } else if (row['kind'] == 'system') {
+        // Alguien entró, salió o fue retirado: la lista de
+        // miembros (y la cabecera) se refresca sola.
+        _loadMembers();
+      }
+      if (_isGroup &&
+          row['sender_uid'] != _svc.myUid &&
+          !_profileByUid.containsKey(row['sender_uid'])) {
+        _resolveMessageProfiles([row]);
+      }
       final id = row['id'];
       if (id is int && _knownIds.contains(id)) return;
       if (!mounted) return;
@@ -382,6 +676,345 @@ class _DmChatPageState extends State<DmChatPage>
       },
       onSync: _onDmPresence,
     );
+  }
+
+  /// Carga (o recarga) los miembros del grupo y su mapa de
+  /// perfiles. Si descubro que ya no soy miembro (me retiraron
+  /// o salí en otro dispositivo), cierro la página con aviso.
+  Future<void> _loadMembers() async {
+    if (!_isGroup) return;
+    final members = await _svc.fetchGroupMembers(widget.conversationId);
+    if (!mounted) return;
+    // En una recarga, si ya no aparezco (o la lista vuelve
+    // vacía por la RLS), es que me retiraron del grupo.
+    final wasLoaded = _members.isNotEmpty;
+    final stillMember = members.any((m) => m['uid'] == _svc.myUid);
+    setState(() {
+      _members = members;
+      for (final m in members) {
+        _profileByUid[m['uid'] as String] = m;
+      }
+    });
+    if (wasLoaded && !stillMember) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(t('group.youWereRemoved'))),
+      );
+      Navigator.of(context).pop();
+    }
+  }
+
+  /// Resuelve los perfiles de los autores que aparecen en el
+  /// historial del grupo y de los retirados nombrados en los
+  /// mensajes de sistema ('sys:removed:<uid>').
+  Future<void> _resolveMessageProfiles(
+      List<Map<String, dynamic>> rows) async {
+    final wanted = <String>{};
+    for (final r in rows) {
+      final s = r['sender_uid'] as String?;
+      if (s != null) wanted.add(s);
+      final body = r['body'] as String? ?? '';
+      if (body.startsWith('sys:removed:')) {
+        wanted.add(body.substring('sys:removed:'.length));
+      }
+    }
+    wanted.removeWhere(
+        (u) => u == _svc.myUid || _profileByUid.containsKey(u));
+    if (wanted.isEmpty) return;
+    final profiles = await _svc.profilesByUids(wanted.toList());
+    if (!mounted) return;
+    setState(() {
+      for (final p in profiles) {
+        _profileByUid[p['uid'] as String] = p;
+      }
+    });
+  }
+
+  // ---------- Grupo: invitar, miembros, salir (v1.38) ----------
+
+  String _memberSubtitle(Map<String, dynamic> m) {
+    final parts = <String>[
+      if (m['uid'] == _svc.myUid) t('group.youBadge'),
+      if (_group?['created_by'] == m['uid']) t('group.creatorBadge'),
+    ];
+    return parts.join(' · ');
+  }
+
+  /// Botón «Invitar a esta conversación»: en un 1:1 primero
+  /// pide confirmación y CONVIERTE (conservando el historial);
+  /// después abre el selector de personas.
+  Future<void> _inviteToConversation() async {
+    if (!_isGroup) {
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: Text(t('group.convertTitle')),
+          content: Text(t('group.convertBody')),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: Text(t('group.cancel')),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: Text(t('group.convertAction')),
+            ),
+          ],
+        ),
+      );
+      if (ok != true || !mounted) return;
+      try {
+        await _svc.convertToGroup(widget.conversationId);
+      } catch (e) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+            content: Text(t('group.inviteFailed', {'e': '$e'}))));
+        return;
+      }
+      if (!mounted) return;
+      final conv = await _svc.fetchConversation(widget.conversationId);
+      if (!mounted) return;
+      setState(() => _group = conv ?? {'kind': 'group'});
+      await _loadMembers();
+    }
+    if (!mounted) return;
+    await _pickPersonToInvite();
+  }
+
+  /// Selector de persona y envío de la invitación (con los
+  /// errores del servidor traducidos a mensajes claros).
+  Future<void> _pickPersonToInvite() async {
+    final picked = await showModalBottomSheet<Map<String, dynamic>>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (_) => _InvitePersonSheet(
+        svc: _svc,
+        excludeUids: {
+          if (_svc.myUid != null) _svc.myUid!,
+          ..._members.map((m) => m['uid'] as String),
+        },
+      ),
+    );
+    if (picked == null || !mounted) return;
+    final nick = picked['nickname'] as String? ?? '···';
+    try {
+      await _svc.inviteToGroup(
+          widget.conversationId, picked['uid'] as String);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(t('group.inviteSent', {'nick': nick}))));
+    } catch (e) {
+      if (!mounted) return;
+      final msg = '$e'.contains('dm_closed')
+          ? t('group.errDmClosed', {'nick': nick})
+          : '$e'.contains('group_full')
+              ? t('group.errFull')
+              : '$e'.contains('already_member')
+                  ? t('group.errAlreadyMember', {'nick': nick})
+                  : '$e'.contains('already_invited')
+                      ? t('group.errAlreadyInvited', {'nick': nick})
+                      : t('group.inviteFailed', {'e': '$e'});
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(msg)));
+    }
+  }
+
+  /// Hoja de miembros: ficha al tocar a alguien, invitar,
+  /// renombrar/retirar si soy el creador y salir del grupo.
+  Future<void> _showMembers() async {
+    await _loadMembers();
+    if (!mounted) return;
+    await showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (sheetCtx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+              child: Text(
+                '${t('group.members')} · ${_members.length}',
+                style: const TextStyle(
+                    fontWeight: FontWeight.bold, fontSize: 16),
+              ),
+            ),
+            Flexible(
+              child: ListView(
+                shrinkWrap: true,
+                children: [
+                  for (final m in _members)
+                    ListTile(
+                      leading: CircleAvatar(
+                        backgroundColor:
+                            nickColor(m['nickname_color'] as String?),
+                        child: Text(
+                          (m['nickname'] as String)
+                              .substring(0, 1)
+                              .toUpperCase(),
+                          style: const TextStyle(
+                              color: Colors.black,
+                              fontWeight: FontWeight.bold),
+                        ),
+                      ),
+                      title: Text(m['nickname'] as String,
+                          style: TextStyle(
+                              color: nickColor(
+                                  m['nickname_color'] as String?))),
+                      subtitle: _memberSubtitle(m).isEmpty
+                          ? null
+                          : Text(_memberSubtitle(m)),
+                      trailing: _iAmCreator && m['uid'] != _svc.myUid
+                          ? IconButton(
+                              icon: const Icon(
+                                  Icons.person_remove_outlined),
+                              tooltip: t('group.removeMember'),
+                              onPressed: () {
+                                Navigator.pop(sheetCtx);
+                                _removeMember(m);
+                              },
+                            )
+                          : null,
+                      onTap: () {
+                        Navigator.pop(sheetCtx);
+                        showUserSheet(context, profile: m);
+                      },
+                    ),
+                ],
+              ),
+            ),
+            const Divider(height: 1),
+            ListTile(
+              leading: const Icon(Icons.person_add),
+              title: Text(t('group.inviteToConversation')),
+              onTap: () {
+                Navigator.pop(sheetCtx);
+                _pickPersonToInvite();
+              },
+            ),
+            if (_iAmCreator)
+              ListTile(
+                leading: const Icon(Icons.edit_outlined),
+                title: Text(t('group.rename')),
+                onTap: () {
+                  Navigator.pop(sheetCtx);
+                  _renameGroup();
+                },
+              ),
+            ListTile(
+              leading: const Icon(Icons.exit_to_app),
+              title: Text(t('group.leave')),
+              onTap: () {
+                Navigator.pop(sheetCtx);
+                _leaveGroup();
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _renameGroup() async {
+    final ctrl =
+        TextEditingController(text: _group?['title'] as String? ?? '');
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(t('group.rename')),
+        content: TextField(
+          controller: ctrl,
+          maxLength: 60,
+          decoration: InputDecoration(hintText: t('group.renameHint')),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: Text(t('group.cancel')),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text(t('group.save')),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    final title = ctrl.text.trim();
+    if (title.isEmpty) return;
+    try {
+      await _svc.renameGroup(widget.conversationId, title);
+      if (!mounted) return;
+      setState(() => _group = {...?_group, 'title': title});
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(t('group.inviteFailed', {'e': '$e'}))));
+    }
+  }
+
+  Future<void> _removeMember(Map<String, dynamic> m) async {
+    final nick = m['nickname'] as String;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(t('group.removeMember')),
+        content: Text(t('group.removeConfirm', {'nick': nick})),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: Text(t('group.cancel')),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text(t('group.remove')),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    try {
+      await _svc.removeGroupMember(
+          widget.conversationId, m['uid'] as String);
+      await _loadMembers();
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(t('group.inviteFailed', {'e': '$e'}))));
+    }
+  }
+
+  Future<void> _leaveGroup() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(t('group.leave')),
+        content: Text(t('group.leaveConfirm')),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: Text(t('group.cancel')),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: Text(t('group.leaveAction')),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    try {
+      await _svc.leaveGroup(widget.conversationId);
+    } catch (_) {
+      // Si el servidor ya no me cuenta como miembro, el efecto
+      // buscado (salir) ya se cumplió.
+    }
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(t('group.left'))));
+    Navigator.of(context).pop();
   }
 
   /// Mantener presionado un mensaje privado: UNA sola hoja con
@@ -646,6 +1279,12 @@ class _DmChatPageState extends State<DmChatPage>
   /// si la salida ya se había pintado.
   void _onDmPresence(List<Map<String, dynamic>> occupants) {
     if (!mounted) return;
+    if (_isGroup) {
+      // En un grupo no hay «el otro»: la cabecera muestra
+      // cuántos miembros están en línea ahora mismo.
+      setState(() => _onlineCount = occupants.length);
+      return;
+    }
     final online = occupants.any((o) => o['uid'] == _otherUid);
     setState(() => _otherOnline = online);
     if (_otherPresent == null) {
@@ -742,11 +1381,17 @@ class _DmChatPageState extends State<DmChatPage>
     });
     _jumpToBottom();
     try {
-      final inserted = await _svc.sendDirectMessage(
-        conversationId: widget.conversationId,
-        otherUid: _otherUid,
-        body: text,
-      );
+      final inserted = _isGroup
+          ? await _svc.sendGroupMessage(
+              conversationId: widget.conversationId,
+              recipientUids: _otherMemberUids,
+              body: text,
+            )
+          : await _svc.sendDirectMessage(
+              conversationId: widget.conversationId,
+              otherUid: _otherUid,
+              body: text,
+            );
       if (_soundOn) playSound('send');
       final realId = inserted['id'];
       if (realId is int) _knownIds.add(realId);
@@ -1539,43 +2184,78 @@ class _DmChatPageState extends State<DmChatPage>
     final otherNick = widget.other['nickname'] as String;
     return Scaffold(
       appBar: AppBar(
-        title: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(otherNick,
-                style: TextStyle(
-                    color:
-                        nickColor(widget.other['nickname_color'] as String?))),
-            // Estado en vivo del otro (presencia del privado):
-            // antes de la primera sincronización se mantiene el
-            // rótulo genérico; después, punto + En línea /
-            // Desconectado, sin gracia (es solo el encabezado).
-            if (_otherOnline == null)
-              Text(t('dm.privateChat'),
-                  style: const TextStyle(fontSize: 12))
-            else
-              Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Container(
-                    width: 8,
-                    height: 8,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: _otherOnline!
-                          ? const Color(0xFF43D17C)
-                          : Colors.grey,
+        title: _isGroup
+            ? InkWell(
+                onTap: _showMembers,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(_groupTitle),
+                    Text(
+                      _onlineCount == null
+                          ? t('group.membersCount',
+                              {'n': '${_members.length}'})
+                          : t('group.membersOnline', {
+                              'n': '${_members.length}',
+                              'm': '$_onlineCount',
+                            }),
+                      style: const TextStyle(fontSize: 12),
                     ),
-                  ),
-                  const SizedBox(width: 6),
-                  Text(
-                    _otherOnline! ? t('dm.online') : t('dm.offline'),
-                    style: const TextStyle(fontSize: 12),
-                  ),
+                  ],
+                ),
+              )
+            : Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(otherNick,
+                      style: TextStyle(
+                          color: nickColor(
+                              widget.other['nickname_color'] as String?))),
+                  // Estado en vivo del otro (presencia del privado):
+                  // antes de la primera sincronización se mantiene el
+                  // rótulo genérico; después, punto + En línea /
+                  // Desconectado, sin gracia (es solo el encabezado).
+                  if (_otherOnline == null)
+                    Text(t('dm.privateChat'),
+                        style: const TextStyle(fontSize: 12))
+                  else
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Container(
+                          width: 8,
+                          height: 8,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: _otherOnline!
+                                ? const Color(0xFF43D17C)
+                                : Colors.grey,
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Text(
+                          _otherOnline!
+                              ? t('dm.online')
+                              : t('dm.offline'),
+                          style: const TextStyle(fontSize: 12),
+                        ),
+                      ],
+                    ),
                 ],
               ),
-          ],
-        ),
+        actions: [
+          if (_isGroup)
+            IconButton(
+              onPressed: _showMembers,
+              icon: const Icon(Icons.groups),
+              tooltip: t('group.members'),
+            ),
+          IconButton(
+            onPressed: _inviteToConversation,
+            icon: const Icon(Icons.person_add),
+            tooltip: t('group.inviteToConversation'),
+          ),
+        ],
       ),
       body: Stack(
         children: [
@@ -1598,8 +2278,9 @@ class _DmChatPageState extends State<DmChatPage>
                 ? const Center(child: CircularProgressIndicator())
                 : _messages.isEmpty
                     ? Center(
-                        child: Text(
-                            t('dm.greeting', {'nick': otherNick})))
+                        child: Text(_isGroup
+                            ? t('group.greeting')
+                            : t('dm.greeting', {'nick': otherNick})))
                     : ListView.builder(
                         controller: _scroll,
                         padding: const EdgeInsets.symmetric(
@@ -1608,18 +2289,34 @@ class _DmChatPageState extends State<DmChatPage>
                         itemBuilder: (context, i) {
                           final m = _messages[i];
                           if (m['kind'] == 'system') {
-                            // Línea local de conexión/desconexión
-                            // del otro (presencia del privado).
+                            // Dos orígenes: la línea LOCAL de
+                            // presencia del 1:1 (clave
+                            // '_local_system', sin guardar) y los
+                            // mensajes de sistema DEL GRUPO que
+                            // inserta el servidor (v1.38).
+                            final String sysText;
+                            if (m['_local_system'] != null) {
+                              sysText = t(
+                                  m['_local_system'] == 'join'
+                                      ? 'chat.systemJoined'
+                                      : 'chat.systemLeft',
+                                  {'nick': otherNick});
+                            } else {
+                              sysText = groupSystemText(
+                                    m,
+                                    (uid) =>
+                                        _senderProfile(uid)?['nickname']
+                                            as String? ??
+                                        '···',
+                                  ) ??
+                                  '';
+                            }
                             return Padding(
                               padding:
                                   const EdgeInsets.symmetric(vertical: 5),
                               child: Center(
                                 child: Text(
-                                  t(
-                                      m['_local_system'] == 'join'
-                                          ? 'chat.systemJoined'
-                                          : 'chat.systemLeft',
-                                      {'nick': otherNick}),
+                                  sysText,
                                   textAlign: TextAlign.center,
                                   style: TextStyle(
                                     fontSize: 12.5,
@@ -1634,6 +2331,17 @@ class _DmChatPageState extends State<DmChatPage>
                           }
                           if (m['kind'] == 'nudge') {
                             final mineN = m['sender_uid'] == _svc.myUid;
+                            // En grupo, el zumbido recibido nombra
+                            // a su autor y el enviado va al grupo.
+                            final nudgeTarget = _isGroup
+                                ? _groupTitle
+                                : otherNick;
+                            final nudgeSender = _isGroup
+                                ? (_senderProfile(
+                                            m['sender_uid'] as String)
+                                        ?['nickname'] as String? ??
+                                    '···')
+                                : otherNick;
                             return Padding(
                               padding:
                                   const EdgeInsets.symmetric(vertical: 6),
@@ -1650,9 +2358,9 @@ class _DmChatPageState extends State<DmChatPage>
                                   child: Text(
                                     mineN
                                         ? t('dm.nudgeSent',
-                                            {'nick': otherNick})
+                                            {'nick': nudgeTarget})
                                         : t('dm.nudgeReceived',
-                                            {'nick': otherNick}),
+                                            {'nick': nudgeSender}),
                                     style: TextStyle(
                                         fontSize: 12.5,
                                         color: Theme.of(context)
@@ -1664,14 +2372,29 @@ class _DmChatPageState extends State<DmChatPage>
                             );
                           }
                           final isMe = m['sender_uid'] == _svc.myUid;
+                          // En grupo cada mensaje nombra a SU
+                          // autor (miembro), no a «el otro».
+                          final senderP = _isGroup && !isMe
+                              ? _senderProfile(m['sender_uid'] as String)
+                              : null;
                           final nick = isMe
                               ? widget.myProfile['nickname'] as String
-                              : otherNick;
+                              : _isGroup
+                                  ? (senderP?['nickname'] as String? ??
+                                      '···')
+                                  : otherNick;
                           final colorHex = isMe
                               ? widget.myProfile['nickname_color'] as String?
-                              : widget.other['nickname_color'] as String?;
+                              : _isGroup
+                                  ? (senderP?['nickname_color']
+                                      as String?)
+                                  : widget.other['nickname_color']
+                                      as String?;
                           return GestureDetector(
-                            onLongPress: () => _translateMenu(m),
+                            onLongPress: (m['kind'] == 'text' ||
+                                    m['kind'] == 'voice')
+                                ? () => _translateMenu(m)
+                                : null,
                             child: Padding(
                             padding: const EdgeInsets.symmetric(vertical: 4),
                             child: Column(
@@ -1732,8 +2455,9 @@ class _DmChatPageState extends State<DmChatPage>
                         },
                       ),
           ),
-          _gameArea(),
-          _cineArea(),
+          // Gato y Cine juntos son de pareja: en grupos no van.
+          if (!_isGroup) _gameArea(),
+          if (!_isGroup) _cineArea(),
           SafeArea(
             top: false,
             child: Padding(
@@ -1743,7 +2467,8 @@ class _DmChatPageState extends State<DmChatPage>
                   IconButton(
                     onPressed: _nudgeCooling ? null : _sendNudge,
                     icon: const Icon(Icons.vibration),
-                    tooltip: t('dm.nudge'),
+                    tooltip:
+                        t(_isGroup ? 'group.nudgeToGroup' : 'dm.nudge'),
                   ),
                   const SizedBox(width: 2),
                   Expanded(
@@ -1775,6 +2500,148 @@ class _DmChatPageState extends State<DmChatPage>
               onClose: () => setState(() => _floatVideo = null),
             ),
         ],
+      ),
+    );
+  }
+}
+
+/// Selector de persona para invitar a un grupo (v1.38):
+/// favoritos primero y buscador por nickname (el mismo
+/// searchProfiles del panel). Devuelve el perfil elegido.
+class _InvitePersonSheet extends StatefulWidget {
+  const _InvitePersonSheet({required this.svc, required this.excludeUids});
+  final OnechatService svc;
+  final Set<String> excludeUids;
+
+  @override
+  State<_InvitePersonSheet> createState() => _InvitePersonSheetState();
+}
+
+class _InvitePersonSheetState extends State<_InvitePersonSheet> {
+  final _search = TextEditingController();
+  List<Map<String, dynamic>> _favorites = [];
+  List<Map<String, dynamic>> _results = [];
+  bool _searching = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadFavorites();
+  }
+
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
+
+  Future<void> _loadFavorites() async {
+    final favs = await widget.svc.fetchFavoriteProfiles();
+    if (!mounted) return;
+    setState(() => _favorites = favs
+        .where((p) => !widget.excludeUids.contains(p['uid']))
+        .toList());
+  }
+
+  Future<void> _runSearch(String q) async {
+    if (q.trim().length < 2) {
+      setState(() => _results = []);
+      return;
+    }
+    setState(() => _searching = true);
+    final rows = await widget.svc.searchProfiles(q);
+    if (!mounted) return;
+    setState(() {
+      _searching = false;
+      _results = rows
+          .where((p) => !widget.excludeUids.contains(p['uid']))
+          .toList();
+    });
+  }
+
+  Widget _row(Map<String, dynamic> p) {
+    final nick = p['nickname'] as String? ?? '···';
+    return ListTile(
+      leading: CircleAvatar(
+        backgroundColor: nickColor(p['nickname_color'] as String?),
+        child: Text(nick.substring(0, 1).toUpperCase(),
+            style: const TextStyle(
+                color: Colors.black, fontWeight: FontWeight.bold)),
+      ),
+      title: Text(nick,
+          style:
+              TextStyle(color: nickColor(p['nickname_color'] as String?))),
+      onTap: () => Navigator.pop(context, p),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final querying = _search.text.trim().length >= 2;
+    return SafeArea(
+      child: Padding(
+        padding: EdgeInsets.only(
+            bottom: MediaQuery.of(context).viewInsets.bottom),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+              child: Text(t('group.pickTitle'),
+                  style: const TextStyle(
+                      fontWeight: FontWeight.bold, fontSize: 16)),
+            ),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: TextField(
+                controller: _search,
+                autofocus: true,
+                decoration: InputDecoration(hintText: t('group.searchHint')),
+                onChanged: _runSearch,
+              ),
+            ),
+            if (_searching)
+              const Padding(
+                padding: EdgeInsets.all(16),
+                child: Center(child: CircularProgressIndicator()),
+              )
+            else if (querying)
+              Flexible(
+                child: _results.isEmpty
+                    ? Padding(
+                        padding: const EdgeInsets.all(16),
+                        child: Text(t('group.noResults')),
+                      )
+                    : ListView(
+                        shrinkWrap: true,
+                        children: [for (final p in _results) _row(p)],
+                      ),
+              )
+            else if (_favorites.isNotEmpty) ...[
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+                child: Text(t('group.favorites'),
+                    style: TextStyle(
+                        fontSize: 12.5,
+                        color: Theme.of(context)
+                            .colorScheme
+                            .onSurfaceVariant)),
+              ),
+              Flexible(
+                child: ListView(
+                  shrinkWrap: true,
+                  children: [for (final p in _favorites) _row(p)],
+                ),
+              ),
+            ] else
+              Padding(
+                padding: const EdgeInsets.all(16),
+                child: Text(t('group.noResults')),
+              ),
+            const SizedBox(height: 8),
+          ],
+        ),
       ),
     );
   }
