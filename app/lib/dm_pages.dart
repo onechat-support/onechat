@@ -5,6 +5,7 @@ import 'package:flutter/services.dart' as fservices;
 import 'package:material_ui/material_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import 'achievements.dart';
 import 'cine_catalog.dart';
 import 'fx.dart';
 import 'services.dart';
@@ -300,6 +301,9 @@ class _DmChatPageState extends State<DmChatPage>
     try {
       await _svc.sendNudge(
           conversationId: widget.conversationId, otherUid: _otherUid);
+      // Logros en tiempo real: el primer zumbido enviado
+      // desbloquea «Zumbador» en el momento.
+      if (mounted) maybeCelebrateAchievementsNow(_svc, context);
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
@@ -795,7 +799,12 @@ class _DmChatPageState extends State<DmChatPage>
       final justFinished =
           row['status'] == 'finished' && _game?['status'] != 'finished';
       setState(() => _game = {...?_game, ...row});
-      if (justFinished) _loadVsRecord();
+      if (justFinished) {
+        _loadVsRecord();
+        // Logros en tiempo real: la partida pudo dar una
+        // victoria («Primer Gato» / «Campeón del Gato»).
+        maybeCelebrateAchievementsNow(_svc, context);
+      }
     });
   }
 
@@ -974,7 +983,13 @@ class _DmChatPageState extends State<DmChatPage>
         return;
       }
       final wasActive = _cine?['status'] == 'active';
+      final justActivated = status == 'active' && !wasActive;
       _setCine({...?_cine, ...row});
+      // Logros en tiempo real: la sesión de Cine que pasa a
+      // activa suma para «Cinéfilo» (anfitrión e invitado).
+      if (justActivated) {
+        maybeCelebrateAchievementsNow(_svc, context);
+      }
       // Si el cambio lo hizo la otra persona, mi reproductor
       // obedece: salta a la posición compartida y suena o pausa.
       if (row['updated_by'] != _svc.myUid &&
@@ -1104,6 +1119,13 @@ class _DmChatPageState extends State<DmChatPage>
         _setCine(null);
       } else {
         _setCine(s);
+        // Logros en tiempo real: si al responder la sesión
+        // quedó activa, suma para «Cinéfilo» en el momento
+        // (la suscripción también lo detecta; el candado y
+        // el freno evitan el doble disparo).
+        if (accept && s['status'] == 'active') {
+          maybeCelebrateAchievementsNow(_svc, context);
+        }
       }
     } finally {
       if (mounted) setState(() => _cineBusy = false);

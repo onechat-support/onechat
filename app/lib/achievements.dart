@@ -289,7 +289,7 @@ class _AchievementsShowcaseState extends State<AchievementsShowcase> {
       // se evalúa antes de pintar la vitrina. Se usa la pasada
       // compartida para no consumir las claves nuevas que la
       // celebración debe anunciar.
-      await evaluateAchievementsOnce(_svc);
+      final fresh = await evaluateAchievementsOnce(_svc);
       final rows = await _svc.achievementsOf(_svc.myUid!);
       final stats = await _svc.myStats();
       final wins = await _svc.myGameWins();
@@ -336,6 +336,19 @@ class _AchievementsShowcaseState extends State<AchievementsShowcase> {
         };
         _loaded = true;
       });
+      // Delegación: si la pasada compartida dejó claves que la
+      // celebración de entrada ya terminó sin mostrar (p. ej.
+      // la vitrina se recreó después), se le entregan a la
+      // celebración en vez de consumirlas en silencio. Si la
+      // pasada de entrada aún no corre, ella misma las recoge
+      // del futuro compartido: la vitrina nunca evalúa por la
+      // vía directa.
+      if (_entryCelebrationDone &&
+          fresh.any((k) => !_shownKeys.contains(k))) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) maybeCelebrateAchievements(context);
+        });
+      }
     } catch (_) {
       if (mounted) setState(() => _loaded = true);
     }
@@ -594,31 +607,132 @@ Future<List<String>> evaluateAchievementsOnce(OnechatService svc) {
 
 bool _celebrating = false;
 
-/// Al entrar a la app: pasa el motor de hitos y celebra en
-/// pantalla cada logro nuevo, en cola. Nunca interrumpe si
-/// algo falla.
-Future<void> maybeCelebrateAchievements(BuildContext context) async {
-  if (_celebrating) return;
+/// Llave global del Navigator: permite celebrar desde
+/// contextos que viven POR ENCIMA del Navigator (el efecto
+/// global de zumbidos de main.dart), usando el contexto del
+/// propio Navigator.
+final GlobalKey<NavigatorState> onechatNavigatorKey =
+    GlobalKey<NavigatorState>();
+
+/// Claves ya celebradas en esta sesión: segunda red contra
+/// duplicados (la RPC ya devuelve cada clave una sola vez,
+/// al insertarla en user_achievements).
+final Set<String> _shownKeys = {};
+
+/// ¿Ya corrió la pasada de entrada en esta sesión?
+bool _entryCelebrationDone = false;
+
+/// Muestra en cola la celebración de cada clave nueva, en
+/// orden de catálogo, saltando las ya celebradas. Toma el
+/// candado global: si otra celebración está en pantalla, no
+/// muestra nada (el llamador decide si reintenta).
+Future<void> _showCelebrations(
+    BuildContext context, List<String> fresh) async {
+  final pending = [
+    for (final def in achCatalog)
+      if (fresh.contains(def.key) && !_shownKeys.contains(def.key)) def,
+  ];
+  if (pending.isEmpty || _celebrating) return;
   _celebrating = true;
   try {
-    final svc = OnechatService();
-    final fresh = await evaluateAchievementsOnce(svc);
-    if (fresh.isEmpty || !context.mounted) return;
-    final ordered = [
-      for (final def in achCatalog)
-        if (fresh.contains(def.key)) def,
-    ];
-    for (final def in ordered) {
+    for (final def in pending) {
       if (!context.mounted) break;
+      _shownKeys.add(def.key);
       await showDialog<void>(
         context: context,
         barrierDismissible: false,
         builder: (_) => _UnlockCelebration(def: def),
       );
     }
+  } finally {
+    _celebrating = false;
+  }
+}
+
+/// Al entrar a la app: pasa el motor de hitos y celebra en
+/// pantalla cada logro nuevo, en cola. Nunca interrumpe si
+/// algo falla.
+Future<void> maybeCelebrateAchievements(BuildContext context) async {
+  // Si otra celebración está en pantalla (p. ej. la de un
+  // zumbido que llegó justo al entrar), se espera a que se
+  // cierre: salir sin más perdería las claves de esta pasada,
+  // que la RPC no volverá a devolver.
+  var waits = 0;
+  while (_celebrating && waits < 40) {
+    await Future.delayed(const Duration(milliseconds: 500));
+    waits++;
+  }
+  if (_celebrating) return;
+  _lastReEvalAt = DateTime.now();
+  try {
+    final svc = OnechatService();
+    final fresh = await evaluateAchievementsOnce(svc);
+    if (fresh.isEmpty || !context.mounted) return;
+    await _showCelebrations(context, fresh);
   } catch (_) {
     // Los logros nunca bloquean la entrada.
   } finally {
-    _celebrating = false;
+    _entryCelebrationDone = true;
+  }
+}
+
+// ---------- Tiempo real (v2026.12.01.6) ----------
+
+bool _reEvalBusy = false;
+DateTime? _lastReEvalAt;
+DateTime? _lastMsgReEvalAt;
+
+/// Re-evaluación DURANTE la sesión: si el usuario cruza un
+/// hito sin salir de la app (su mensaje 500, una victoria en
+/// el Gato, un zumbido…), la celebración aparece en el
+/// momento, no en la próxima entrada. Llama a la RPC directa
+/// (NO la memoizada de entrada) y celebra solo lo nuevo.
+///
+/// Protecciones: candado de celebración/evaluación en curso,
+/// freno de ~15 s entre pasadas (y ~20 s extra para la vía de
+/// mensajes de sala, la más frecuente) y descarte silencioso
+/// si el contexto ya no vive. Si al volver la RPC hay otra
+/// celebración en pantalla, espera unos segundos a que se
+/// cierre y muestra entonces; si no se libera, las claves
+/// quedan ganadas en el servidor y visibles en la vitrina
+/// (nada se pierde: la RPC las insertó ya).
+Future<void> maybeCelebrateAchievementsNow(
+  OnechatService svc,
+  BuildContext context, {
+  bool fromMessage = false,
+}) async {
+  if (_celebrating || _reEvalBusy) return;
+  final now = DateTime.now();
+  final last = _lastReEvalAt;
+  if (last != null &&
+      now.difference(last) < const Duration(seconds: 15)) {
+    return;
+  }
+  if (fromMessage) {
+    final lm = _lastMsgReEvalAt;
+    if (lm != null &&
+        now.difference(lm) < const Duration(seconds: 20)) {
+      return;
+    }
+  }
+  _reEvalBusy = true;
+  _lastReEvalAt = now;
+  if (fromMessage) _lastMsgReEvalAt = now;
+  try {
+    final fresh = await svc.evaluateAchievements();
+    if (fresh.isEmpty || !context.mounted) return;
+    // Si la celebración de entrada (u otra) está en pantalla,
+    // se espera un poco a que el usuario la cierre.
+    var waits = 0;
+    while (_celebrating && context.mounted && waits < 40) {
+      await Future.delayed(const Duration(milliseconds: 500));
+      waits++;
+    }
+    if (!context.mounted) return;
+    await _showCelebrations(context, fresh);
+  } catch (_) {
+    // Los logros nunca interrumpen lo que el usuario hace.
+  } finally {
+    _reEvalBusy = false;
   }
 }

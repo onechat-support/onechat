@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import 'achievements.dart';
 import 'auth_pages.dart';
 import 'config.dart';
 import 'fx.dart';
@@ -50,6 +51,7 @@ class OneChatApp extends StatelessWidget {
           valueListenable: appSkin,
           builder: (context, skin, _) => MaterialApp(
             title: 'ONEchat',
+            navigatorKey: onechatNavigatorKey,
             debugShowCheckedModeBanner: false,
             // Skin nostálgico activo (v1.28): manda su tema claro.
             theme: skin == 'mensajero'
@@ -168,6 +170,15 @@ class _GlobalNudgeEffectState extends State<_GlobalNudgeEffect>
     }
     if (!mounted) return;
     _shake();
+    // Logros en tiempo real (v2026.12.01.6): el primer zumbido
+    // RECIBIDO desbloquea «Zumbador»; se celebra estés donde
+    // estés, con el contexto del Navigator (este widget vive
+    // por encima de él y su propio contexto no puede mostrar
+    // diálogos).
+    final navCtx = onechatNavigatorKey.currentContext;
+    if (navCtx != null) {
+      maybeCelebrateAchievementsNow(_svc, navCtx);
+    }
     // Sonido y vibración según los interruptores del perfil,
     // leídos en el momento: siempre frescos, aunque se acaben
     // de cambiar en Perfil.

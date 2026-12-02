@@ -4,6 +4,7 @@ import 'package:flutter/services.dart' as fservices;
 import 'package:material_ui/material_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
+import 'achievements.dart';
 import 'dashboard_pages.dart';
 import 'dm_pages.dart';
 import 'fx.dart';
@@ -161,6 +162,14 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     _profiles[widget.myProfile['uid'] as String] = widget.myProfile;
     _input.addListener(_updateMentionHints);
     _init();
+    // Logros en tiempo real (v2026.12.01.6): abrir una sala
+    // puede completar «Viajero» / «Ciudadano del mundo» más
+    // tarde (los países se cuentan al escribir en la sala).
+    // Con respiro para que la pasada de entrada mande en el
+    // arranque; el freno global descarta duplicados.
+    Future.delayed(const Duration(seconds: 3), () {
+      if (mounted) maybeCelebrateAchievementsNow(_svc, context);
+    });
   }
 
   /// Punto 7: si mi perfil cambia en la pestaña Perfil (p. ej. el
@@ -659,6 +668,13 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       if (_soundOn) playSound('send');
       final realId = inserted['id'];
       if (realId is int) _knownIds.add(realId);
+      // Logros en tiempo real: este mensaje pudo cruzar un
+      // hito (1/500/2500 mensajes, países, regiones). Sin
+      // await: la celebración no frena el envío.
+      if (mounted) {
+        maybeCelebrateAchievementsNow(_svc, context,
+            fromMessage: true);
+      }
       if (!mounted) return;
       setState(() {
         // Si el eco en tiempo real llegó antes que la respuesta del

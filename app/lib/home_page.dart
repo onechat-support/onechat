@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -90,6 +92,8 @@ class _HomePageState extends State<HomePage> {
   final _convsKey = GlobalKey<ConversationsTabState>();
   RealtimeChannel? _notifChannel;
   RealtimeChannel? _inboxChannel;
+  // Red de seguridad de logros en tiempo real (v2026.12.01.6).
+  Timer? _achTimer;
 
   @override
   void initState() {
@@ -129,6 +133,14 @@ class _HomePageState extends State<HomePage> {
     Future.delayed(const Duration(milliseconds: 1600), () {
       if (mounted) maybeCelebrateAchievements(context);
     });
+    // Logros en tiempo real (v2026.12.01.6): además de los
+    // ganchos tras cada acción, una pasada de seguridad cada
+    // 3 minutos cubre los logros que dependen de terceros
+    // (que te nombren dueño de sala, que el Staff resuelva
+    // un reporte tuyo) sin salir de la app.
+    _achTimer = Timer.periodic(const Duration(minutes: 3), (_) {
+      if (mounted) maybeCelebrateAchievementsNow(_svc, context);
+    });
     // Avisos en vivo: si me escriben o me llega una notificación
     // estando en cualquier pestaña, los contadores se actualizan
     // solos (antes solo cambiaban al entrar a Privados o Status).
@@ -145,6 +157,7 @@ class _HomePageState extends State<HomePage> {
 
   @override
   void dispose() {
+    _achTimer?.cancel();
     final n = _notifChannel;
     if (n != null) _svc.unsubscribe(n);
     final i = _inboxChannel;
@@ -768,6 +781,9 @@ class _ProfileTabState extends State<_ProfileTab> {
         ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(content: Text(t('profile.photoAdded'))));
       }
+      // Logros en tiempo real: la 3.ª foto desbloquea
+      // «Estrella de la Galería» en el momento.
+      if (mounted) maybeCelebrateAchievementsNow(_svc, context);
     } catch (e) {
       if (!mounted) return;
       final limit = e.toString().contains('gallery_limit');
@@ -832,6 +848,9 @@ class _ProfileTabState extends State<_ProfileTab> {
     await _svc.updateMyProfile(country: country);
     final fresh = await _svc.fetchMyProfile();
     if (fresh != null && mounted) widget.onProfileChanged(fresh);
+    // Logros en tiempo real: el país puede completar
+    // «Con estilo» en el momento.
+    if (mounted) maybeCelebrateAchievementsNow(_svc, context);
   }
 
   /// Ajustes de privacidad y contacto (puntos 11, 12 y 14) y de
@@ -933,6 +952,9 @@ class _ProfileTabState extends State<_ProfileTab> {
     if (fresh != null) widget.onProfileChanged(fresh);
     ScaffoldMessenger.of(context)
         .showSnackBar(SnackBar(content: Text(t('profile.saved'))));
+    // Logros en tiempo real: la bio puede completar
+    // «Con estilo» en el momento.
+    maybeCelebrateAchievementsNow(_svc, context);
   }
 
   Future<void> _showBlocked() async {
