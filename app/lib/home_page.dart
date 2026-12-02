@@ -8,6 +8,7 @@ import 'chat_page.dart';
 import 'dashboard_pages.dart';
 import 'config.dart';
 import 'dm_pages.dart';
+import 'keep_connected.dart';
 import 'main.dart';
 import 'report_pages.dart';
 import 'revoked_page.dart';
@@ -746,9 +747,19 @@ class _ProfileTabState extends State<_ProfileTab> {
 
   bool get _isRegistered => widget.profile['is_guest'] != true;
 
+  // «Mantenerse conectado»: preferencia del aparato (no del
+  // perfil); el interruptor refleja el notificador global.
+  bool _keepOn = false;
+
+  void _onKeepChanged() {
+    if (mounted) setState(() => _keepOn = keepConnected.value);
+  }
+
   @override
   void initState() {
     super.initState();
+    _keepOn = keepConnected.value;
+    keepConnected.addListener(_onKeepChanged);
     if (_isRegistered) _loadGallery();
   }
 
@@ -932,6 +943,7 @@ class _ProfileTabState extends State<_ProfileTab> {
 
   @override
   void dispose() {
+    keepConnected.removeListener(_onKeepChanged);
     _bio.dispose();
     _galleryCtrl.dispose();
     super.dispose();
@@ -1361,6 +1373,16 @@ class _ProfileTabState extends State<_ProfileTab> {
           subtitle: Text(t('profile.nudgesHint')),
           value: p['nudges_open'] != false,
           onChanged: (v) => _savePrivacy(nudgesOpen: v),
+        ),
+        const SizedBox(height: 26),
+        Text(t('profile.connectionSection'),
+            style: const TextStyle(fontWeight: FontWeight.bold)),
+        SwitchListTile(
+          contentPadding: EdgeInsets.zero,
+          title: Text(t('profile.keepConnected')),
+          subtitle: Text(t('profile.keepConnectedHint')),
+          value: _keepOn,
+          onChanged: (v) => setKeepConnected(v),
         ),
         const SizedBox(height: 8),
         OutlinedButton.icon(

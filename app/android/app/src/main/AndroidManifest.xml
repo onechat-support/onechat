@@ -6,6 +6,12 @@
     <uses-permission android:name="android.permission.VIBRATE"/>
     <!-- Pantalla encendida dentro del chat (plugin wakelock_plus). -->
     <uses-permission android:name="android.permission.WAKE_LOCK"/>
+    <!-- «Mantenerse conectado» (v2026.12.01.8): servicio en primer
+         plano de tipo remoteMessaging (mensajería) que mantiene
+         viva la conexión al cambiar de app. El plugin
+         flutter_foreground_task aporta FOREGROUND_SERVICE y
+         POST_NOTIFICATIONS; el permiso del tipo se declara aquí. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_REMOTE_MESSAGING"/>
     <application
         android:label="ONEchat"
         android:name="${applicationName}"
@@ -32,6 +38,15 @@
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
         </activity>
+        <!-- Servicio en primer plano de «Mantenerse conectado»
+             (flutter_foreground_task; el nombre no debe cambiar).
+             stopWithTask: cambiar de app NO lo detiene, pero si
+             el usuario retira la app de «recientes», se apaga. -->
+        <service
+            android:name="com.pravera.flutter_foreground_task.service.ForegroundService"
+            android:foregroundServiceType="remoteMessaging"
+            android:exported="false"
+            android:stopWithTask="true" />
         <!-- Don't delete the meta-data below.
              This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->
         <meta-data

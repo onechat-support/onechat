@@ -16,6 +16,7 @@ import 'dart:io';
 
 import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_foreground_task/flutter_foreground_task.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:vibration/vibration.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
@@ -57,6 +58,10 @@ void buzz() {
 }
 
 /// Pantalla encendida mientras el chat está abierto.
+/// Desde v2026.12.01.8 el ÚNICO llamador es el controlador
+/// central de «Mantenerse conectado» (keep_connected.dart):
+/// ninguna pantalla enciende ni apaga el wakelock por su
+/// cuenta, para que no se pisen al cambiar de vista.
 void setWakelock(bool on) {
   () async {
     try {
@@ -64,6 +69,95 @@ void setWakelock(bool on) {
         await WakelockPlus.enable();
       } else {
         await WakelockPlus.disable();
+      }
+    } catch (_) {}
+  }();
+}
+
+// ---- «Mantenerse conectado»: servicio en primer plano -------
+// Solo Android: con el servicio vivo, Android no duerme el
+// proceso al cambiar de app y la conexión en tiempo real de
+// Supabase sigue abierta. El precio — dicho en el ajuste — es
+// la notificación fija que Android obliga a mostrar y un
+// mayor consumo de batería. En iOS no hay equivalente y esta
+// función no hace nada.
+
+bool _fgInitialized = false;
+
+void _initForegroundTask() {
+  if (_fgInitialized) return;
+  _fgInitialized = true;
+  FlutterForegroundTask.init(
+    androidNotificationOptions: AndroidNotificationOptions(
+      channelId: 'onechat_connected',
+      channelName: 'ONEchat · Conectado',
+      channelDescription:
+          'Aviso fijo mientras «Mantenerse conectado» está activo',
+      channelImportance: NotificationChannelImportance.LOW,
+      priority: NotificationPriority.LOW,
+    ),
+    iosNotificationOptions: const IOSNotificationOptions(),
+    foregroundTaskOptions: ForegroundTaskOptions(
+      eventAction: ForegroundTaskEventAction.nothing(),
+      // CPU y Wi-Fi despiertos: es lo que mantiene viva la
+      // conexión con la pantalla apagada o en otra app.
+      allowWakeLock: true,
+      allowWifiLock: true,
+      // Si el usuario retira la app de «recientes», el
+      // servicio se detiene: cambiar de app no es cerrar.
+      stopWithTask: true,
+    ),
+  );
+}
+
+/// Manejador del servicio: no hay tarea periódica que correr;
+/// el servicio existe solo para que el proceso (y su conexión)
+/// siga vivo. Debe ser función de primer nivel y marcada como
+/// punto de entrada para que el compilador no la elimine.
+@pragma('vm:entry-point')
+void _keepAliveServiceCallback() {
+  FlutterForegroundTask.setTaskHandler(_KeepAliveTaskHandler());
+}
+
+class _KeepAliveTaskHandler extends TaskHandler {
+  @override
+  Future<void> onStart(DateTime timestamp, TaskStarter starter) async {}
+
+  @override
+  void onRepeatEvent(DateTime timestamp) {}
+
+  @override
+  Future<void> onDestroy(DateTime timestamp, bool isTimeout) async {}
+}
+
+/// Enciende o apaga el servicio en primer plano (Android).
+/// [notificationTitle] y [notificationText] llegan ya
+/// traducidos desde keep_connected.dart («ONEchat» /
+/// «Conectado»).
+void setForegroundConnected(
+  bool on, {
+  required String notificationTitle,
+  required String notificationText,
+}) {
+  if (!Platform.isAndroid) return;
+  () async {
+    try {
+      _initForegroundTask();
+      if (on) {
+        // Android 13+: sin este permiso la notificación fija
+        // no se muestra; se pide al activar, como se aprobó.
+        await FlutterForegroundTask.requestNotificationPermission();
+        if (!await FlutterForegroundTask.isRunningService) {
+          await FlutterForegroundTask.startService(
+            serviceId: 421,
+            serviceTypes: [ForegroundServiceTypes.remoteMessaging],
+            notificationTitle: notificationTitle,
+            notificationText: notificationText,
+            callback: _keepAliveServiceCallback,
+          );
+        }
+      } else if (await FlutterForegroundTask.isRunningService) {
+        await FlutterForegroundTask.stopService();
       }
     } catch (_) {}
   }();

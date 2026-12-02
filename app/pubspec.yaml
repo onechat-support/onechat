@@ -16,7 +16,7 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 # https://developer.apple.com/library/archive/documentation/General/Reference/InfoPlistKeyReference/Articles/CoreFoundationKeys.html
 # In Windows, build-name is used as the major, minor, and patch parts
 # of the product and file versions while build-number is used as the build suffix.
-version: 2026.12.01+16
+version: 2026.12.01+17
 
 environment:
   sdk: ^3.14.0
@@ -46,6 +46,11 @@ dependencies:
   audioplayers: ^6.4.0
   vibration: ^3.1.3
   wakelock_plus: ^1.3.0
+  # «Mantenerse conectado» (v2026.12.01.8): servicio en primer
+  # plano de Android con notificación fija, para que el sistema
+  # no duerma el proceso al cambiar de app. Solo Android; en web
+  # e iOS la función vive tras el import condicional de fx.dart.
+  flutter_foreground_task: ^9.2.0
   shared_preferences: ^2.3.3
   youtube_player_iframe: ^5.2.1
 

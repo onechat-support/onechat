@@ -520,7 +520,8 @@ class _DmChatPageState extends State<DmChatPage>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    setWakelock(true);
+    // Pantalla encendida: la controla «Mantenerse conectado»
+    // a nivel de app (keep_connected.dart), no esta pantalla.
     _shakeCtrl = AnimationController(
         vsync: this, duration: const Duration(milliseconds: 550));
     _group = widget.group;
@@ -1343,7 +1344,6 @@ class _DmChatPageState extends State<DmChatPage>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    setWakelock(false);
     _cineTicker?.cancel();
     _dmLeaveTimer?.cancel();
     final pch = _dmPresenceChannel;

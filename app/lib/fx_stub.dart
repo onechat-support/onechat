@@ -7,6 +7,13 @@ void buzz() {}
 
 void setWakelock(bool on) {}
 
+/// Sin servicio en primer plano fuera de Android/web.
+void setForegroundConnected(
+  bool on, {
+  required String notificationTitle,
+  required String notificationText,
+}) {}
+
 /// Sin navegador no hay reproductor incrustado: se muestra un
 /// aviso simple (la tarjeta ya ofrece abrir el video fuera).
 Widget youtubePlayer(String videoId) => const SizedBox.shrink();

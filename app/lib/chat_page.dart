@@ -158,7 +158,9 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    setWakelock(true); // Punto 6: pantalla encendida en el chat.
+    // La pantalla encendida ya NO se maneja por pantalla: la
+    // controla «Mantenerse conectado» a nivel de app
+    // (keep_connected.dart), para que las vistas no se pisen.
     _profiles[widget.myProfile['uid'] as String] = widget.myProfile;
     _input.addListener(_updateMentionHints);
     _init();
@@ -498,7 +500,6 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    setWakelock(false);
     for (final timer in _leaveTimers.values) {
       timer.cancel();
     }

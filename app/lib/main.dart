@@ -9,6 +9,7 @@ import 'auth_pages.dart';
 import 'config.dart';
 import 'fx.dart';
 import 'home_page.dart';
+import 'keep_connected.dart';
 import 'revoked_page.dart';
 import 'services.dart';
 import 'strings.dart';
@@ -34,6 +35,10 @@ Future<void> main() async {
     url: AppConfig.supabaseUrl,
     publishableKey: AppConfig.supabasePublishableKey,
   );
+  // «Mantenerse conectado»: si la preferencia del aparato
+  // quedó encendida, sus efectos (pantalla despierta y, en
+  // Android, el servicio en primer plano) vuelven al abrir.
+  await initKeepConnected();
   backendReady = true;
   runApp(const OneChatApp());
 }

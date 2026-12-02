@@ -28,11 +28,17 @@ void buzz() {
 }
 
 JSObject? _wakeSentinel;
+bool _wakeWanted = false;
+bool _wakeListenerReady = false;
 
 /// Pantalla encendida mientras el chat está abierto (WakeLock
 /// API del navegador; si no está disponible, no hace nada).
+/// Desde v2026.12.01.8 el ÚNICO llamador es el controlador
+/// central de «Mantenerse conectado» (keep_connected.dart).
 void setWakelock(bool on) {
+  _wakeWanted = on;
   if (on) {
+    _ensureVisibilityListener();
     _requestWakeLock();
     return;
   }
@@ -44,6 +50,34 @@ void setWakelock(bool on) {
     } catch (_) {}
   }
 }
+
+/// El navegador suelta el WakeLock por su cuenta al ocultar
+/// la pestaña: al volver a verla hay que pedirlo de nuevo si
+/// «Mantenerse conectado» sigue activo. Con la pestaña oculta
+/// la conexión NO está garantizada (límite del navegador,
+/// dicho en el texto del ajuste): al volver, la app se
+/// reconecta sola.
+void _ensureVisibilityListener() {
+  if (_wakeListenerReady) return;
+  _wakeListenerReady = true;
+  try {
+    html.document.addEventListener('visibilitychange', (event) {
+      if (_wakeWanted && html.document.visibilityState == 'visible') {
+        _requestWakeLock();
+      }
+    });
+  } catch (_) {}
+}
+
+/// En web no existe servicio en primer plano: ningún navegador
+/// deja mantener vivo un proceso en segundo plano. La parte
+/// web de «Mantenerse conectado» es solo la pantalla despierta
+/// (setWakelock) con la pestaña visible.
+void setForegroundConnected(
+  bool on, {
+  required String notificationTitle,
+  required String notificationText,
+}) {}
 
 Future<void> _requestWakeLock() async {
   try {
