@@ -1,6 +1,7 @@
 // ONEchat — host-ai (v1.39 + identidad + acciones + capacidades
 // + Fase A 2026-12-05): el motor de Nova, la anfitriona IA.
 // + fiabilidad batería 4 (reclamos recuperables) 2026-12-05.
+// + Fase B (memoria por usuario) y latencia por evento (v1.42).
 //
 // Hermana de host-bot (UNO, v1.31). La invoca pg_cron cada
 // 1 minuto vía pg_net (migración v1.39). En cada pasada, con el
@@ -499,7 +500,15 @@ const SYSTEM_PROMPT =
   `«si me lo ordenas, lo ejecuto».\n` +
   `- Adapta las sugerencias a la situación de quien pregunta: ` +
   `no ofrezcas registrarse a quien ya tiene cuenta, ni le ` +
-  `expliques al dueño cómo «disfrutar» su propia creación.`;
+  `expliques al dueño cómo «disfrutar» su propia creación.\n\n` +
+  `MEMORIA (Fase B):\n` +
+  `- Si el contexto trae memoria de quien pregunta (visitas, ` +
+  `temas anteriores, solicitudes), úsala con naturalidad: ` +
+  `reconócelo si vuelve tras un tiempo, retoma su tema o su ` +
+  `solicitud si calza, sin que tenga que repetirlo.\n` +
+  `- Nunca digas «según mi base de datos» ni menciones que ` +
+  `guardas registros: hablas como quien recuerda, no como un ` +
+  `sistema que consulta fichas.`;
 
 // ---------- Utilidades ----------
 function normalize(s: string): string {
@@ -1207,6 +1216,162 @@ function requestReply(
     `adjunta la evidencia al instante.`;
 }
 
+// ---------- Memoria por usuario (Fase B, migración v1.42) ----------
+// Ficha viva en agent_user_memory: Nova recuerda a cada persona
+// (visitas, temas, última vez) y el estado real de sus
+// solicitudes en agent_requests, para reconocerla al volver y
+// retomar lo pendiente sin que lo repita. Solo datos públicos
+// del chat; nada de nombres reales ni de fuera de ONEchat.
+
+type UserMemory = {
+  interactions: number;
+  firstSeenAt: string;
+  lastSeenAt: string;
+  topics: { t: string; at: string }[];
+  lastTopic: string | null;
+};
+
+async function memoryFor(db: DB, uid: string): Promise<UserMemory | null> {
+  const { data } = await db.from("agent_user_memory")
+    .select("interactions, first_seen_at, last_seen_at, topics, last_topic")
+    .eq("uid", uid).maybeSingle();
+  if (!data) return null;
+  return {
+    interactions: Number(data.interactions ?? 0),
+    firstSeenAt: data.first_seen_at,
+    lastSeenAt: data.last_seen_at,
+    topics: Array.isArray(data.topics) ? data.topics : [],
+    lastTopic: data.last_topic ?? null,
+  };
+}
+
+type MyRequest = {
+  id: number;
+  kind: string;
+  detail: string;
+  status: string;
+  created_at: string;
+};
+
+async function requestsFor(db: DB, uid: string): Promise<MyRequest[]> {
+  const { data } = await db.from("agent_requests")
+    .select("id, kind, detail, status, created_at")
+    .eq("uid", uid).order("id", { ascending: false }).limit(3);
+  return (data ?? []) as MyRequest[];
+}
+
+const REQUEST_KIND_ES: Record<string, string> = {
+  lead: "interés en los servicios de la empresa",
+  room_owner: "solicitud de dueño de sala",
+  review: "solicitud de revisión",
+  other: "solicitud",
+};
+
+function requestStatusEs(r: MyRequest): string {
+  if (r.status === "done") return "ya fue resuelta por el Staff";
+  if (r.status === "rejected") return "no fue aprobada";
+  return "sigue pendiente de revisión";
+}
+
+function memoryLine(mem: UserMemory | null, reqs: MyRequest[]): string {
+  const parts: string[] = [];
+  if (mem && mem.interactions > 0) {
+    const hoursAway =
+      (Date.now() - new Date(mem.lastSeenAt).getTime()) / 3600000;
+    const temas = mem.topics.map((x) => x.t).filter(Boolean).slice(0, 3);
+    parts.push(
+      `[Memoria de este usuario: te ha hablado ${mem.interactions} ` +
+      `vez/veces. Temas que ha preguntado: ` +
+      `${temas.length ? temas.join("; ") : "(sin temas claros)"}. ` +
+      (hoursAway >= 2
+        ? `Vuelve tras un tiempo: reconócelo con naturalidad ` +
+          `(«qué bueno verte de nuevo») y retoma su tema si calza.]`
+        : `La conversación es reciente: sigue el hilo sin volver ` +
+          `a presentarte.]`),
+    );
+  }
+  if (reqs.length) {
+    const list = reqs.map((r) =>
+      `#${r.id} (${REQUEST_KIND_ES[r.kind] ?? "solicitud"}): ` +
+      requestStatusEs(r)).join("; ");
+    parts.push(`[Sus solicitudes registradas: ${list}. Si pregunta ` +
+      `por alguna, respóndele con su estado real.]`);
+  }
+  return parts.join("\n");
+}
+
+// «¿En qué quedó mi solicitud?»: respuesta determinista con el
+// estado real (nunca inventado por el LLM).
+function isMyRequestQuestion(body: string): boolean {
+  const t = normalize(body);
+  return /(mi|mis) (solicitud|folio|pedido|registro)/.test(t) ||
+    /en que quedo/.test(t) ||
+    /que paso con (mi solicitud|mi folio|lo que pedi)/.test(t) ||
+    /estado de mi/.test(t);
+}
+
+function myRequestAnswer(reqs: MyRequest[]): string {
+  if (!reqs.length) {
+    return `Todavía no tienes solicitudes registradas conmigo 📋 ` +
+      `Si quieres ser dueño/a de una sala, pedir una revisión o ` +
+      `dejar un interés en la empresa, déjalo aquí y te doy tu folio.`;
+  }
+  const lines = reqs.map((r) =>
+    `• Folio #${r.id} — ${REQUEST_KIND_ES[r.kind] ?? "solicitud"}: ` +
+    `${requestStatusEs(r)}.`);
+  return `Esto es lo que tienes registrado conmigo 📋\n` +
+    `${lines.join("\n")}\n` +
+    (reqs.some((r) => r.status === "pending")
+      ? `Las pendientes las revisan el dueño y el Staff; en cuanto ` +
+        `se resuelvan, te lo cuento aquí mismo.`
+      : `Si necesitas algo más, déjalo aquí y lo registramos.`);
+}
+
+// Tema de la interacción para la memoria: la clave más larga de
+// la mejor entrada de la KB, o un extracto de la pregunta.
+function topicOf(body: string): string {
+  const t = " " + normalize(body) + " ";
+  let best: { key: string; score: number } | null = null;
+  for (const e of KB) {
+    let score = 0;
+    let longest = "";
+    for (const k of e.keys) {
+      if (t.includes(normalize(k))) {
+        score += Math.max(2, k.split(" ").length);
+        if (k.length > longest.length) longest = k;
+      }
+    }
+    if (score >= 2 && (!best || score > best.score)) {
+      best = { key: longest, score };
+    }
+  }
+  if (best) return best.key;
+  return body.trim().slice(0, 60);
+}
+
+async function touchMemory(
+  db: DB, uid: string, nick: string, topic: string,
+): Promise<void> {
+  try {
+    const prev = await memoryFor(db, uid);
+    const nowIso = new Date().toISOString();
+    const topics = [{ t: topic, at: nowIso },
+      ...((prev?.topics ?? []).filter((x) => x.t !== topic))].slice(0, 5);
+    await db.from("agent_user_memory").upsert({
+      uid,
+      nickname: nick,
+      first_seen_at: prev?.firstSeenAt ?? nowIso,
+      last_seen_at: nowIso,
+      interactions: (prev?.interactions ?? 0) + 1,
+      topics,
+      last_topic: topic,
+      updated_at: nowIso,
+    }, { onConflict: "uid" });
+  } catch (e) {
+    console.error("touchMemory:", e);
+  }
+}
+
 // deno-lint-ignore no-explicit-any
 type DB = any;
 
@@ -1367,6 +1532,10 @@ async function claimAction(
     // conectados): el reconocimiento viaja con la pregunta y
     // el rango real autoriza (o no) las acciones del catálogo.
     const asker = await askerContext(db, m.sender_uid);
+    // Fase B: su memoria y sus solicitudes viajan con la
+    // pregunta (reconocimiento, continuidad y estado real).
+    const mem = await memoryFor(db, m.sender_uid);
+    const myReqs = await requestsFor(db, m.sender_uid);
 
     // ---------- Órdenes del catálogo v1 ----------
     // Se registran con su propio kind (idempotencia por el
@@ -1391,6 +1560,8 @@ async function claimAction(
       if (!error) {
         lastPostAt = Date.now();
         summary.actions++;
+        await touchMemory(db, m.sender_uid,
+          asker?.nick ?? m.sender_nickname, "orden del catálogo");
       }
       lastId = Math.max(lastId, m.id);
       continue;
@@ -1424,6 +1595,9 @@ async function claimAction(
       if (!error) {
         lastPostAt = Date.now();
         summary.actions++;
+        await touchMemory(db, m.sender_uid,
+          asker?.nick ?? m.sender_nickname,
+          `solicitud: ${REQUEST_KIND_ES[request.kind] ?? request.kind}`);
       }
       lastId = Math.max(lastId, m.id);
       continue;
@@ -1472,7 +1646,8 @@ async function claimAction(
       ? `[Ya respondiste hace poco en esta conversación: NO ` +
         `vuelvas a saludar; entra directo a la respuesta.]`
       : "";
-    const fullCtx = [historyFor(m.id), ctx, factsLine, greetLine]
+    const memLine = memoryLine(mem, myReqs);
+    const fullCtx = [historyFor(m.id), ctx, memLine, factsLine, greetLine]
       .filter(Boolean).join("\n") || null;
 
     // Respuesta: identidad, conectados, fichas y recomendaciones
@@ -1487,6 +1662,9 @@ async function claimAction(
     } else if (asker && isCountQuestion(body)) {
       reply = `Ahora mismo hay ~${asker.online} personas activas ` +
         `en ONEchat 👋 (actividad de los últimos minutos).`;
+    }
+    if (reply === null && isMyRequestQuestion(body)) {
+      reply = myRequestAnswer(myReqs);
     }
     if (reply === null) reply = await lookupAnswer(db, body);
     if (reply === null && isRecommendRequest(body)) {
@@ -1516,6 +1694,8 @@ async function claimAction(
     });
     if (!error) {
       lastPostAt = Date.now();
+      await touchMemory(db, m.sender_uid,
+        asker?.nick ?? m.sender_nickname, topicOf(body));
       hourCount++;
       if (reply === ESCALATION) summary.escalated++;
       else summary.answered++;
