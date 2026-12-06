@@ -1,5 +1,15 @@
 # Folios de Nova visibles para el dueño — correo oficial
 
+**DECISIÓN DE MARIO (2026-12-06): NO correo — panel dentro de la
+app.** Pidió que el Staff pueda verlos y resolverlos ahí, que
+Nova consulte el estado cuando el usuario involucrado pregunte,
+y acceso SOLO para el dueño y el Staff global. **HECHO Y EN VIVO
+el 2026-12-06**: migración v1.47 (RPCs staff_*), página «Folios
+de Nova» en el Panel de control (app web v2026.12.06.1), Nova
+despliegue 21 informa estado con resolved_by y fecha; circuito
+verificado de punta a punta. Este diseño de correo queda como
+antecedente descartado.
+
 **Idea de Mario (2026-12-06):** los folios que genera Nova
 (agent_requests: leads, dueños de sala, revisiones) hoy solo
 viven en la base de datos; él no los ve en ningún lugar.

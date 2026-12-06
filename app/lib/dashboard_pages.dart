@@ -816,7 +816,17 @@ class _FoliosPageState extends State<FoliosPage> {
             if (status == 'pending')
               Row(
                 children: [
+                  // El tema global fuerza los FilledButton a ancho
+                  // completo (minimumSize.fromHeight): dentro de una
+                  // Row eso rompe el layout y el botón no se pinta.
+                  // Aquí se redefine el tamaño mínimo SOLO para esta
+                  // tarjeta, para que quepan lado a lado.
                   FilledButton.icon(
+                    style: FilledButton.styleFrom(
+                      minimumSize: const Size(0, 42),
+                      padding:
+                          const EdgeInsets.symmetric(horizontal: 14),
+                    ),
                     onPressed:
                         _busy ? null : () => _setStatus(id, 'done'),
                     icon: const Icon(Icons.check, size: 17),
@@ -824,6 +834,11 @@ class _FoliosPageState extends State<FoliosPage> {
                   ),
                   const SizedBox(width: 8),
                   OutlinedButton.icon(
+                    style: OutlinedButton.styleFrom(
+                      minimumSize: const Size(0, 42),
+                      padding:
+                          const EdgeInsets.symmetric(horizontal: 14),
+                    ),
                     onPressed:
                         _busy ? null : () => _setStatus(id, 'rejected'),
                     icon: const Icon(Icons.close, size: 17),
