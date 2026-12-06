@@ -220,6 +220,12 @@ const _es = {
   'chat.systemLeft': '{nick} se desconectó',
   'chat.systemMuted': 'Un usuario fue silenciado en esta sala',
   'chat.systemBanned': 'Un usuario fue baneado de esta sala',
+  'chat.systemSpam':
+      '⚠️ No escribas tan rápido: silencio de 1 minuto por inundar la sala',
+  'chat.spamTooLong':
+      'Tu mensaje no se envió: supera los 500 caracteres. Acórtalo un poco 🙏',
+  'chat.spamIdData':
+      'Tu mensaje no se envió: parece contener un teléfono o un número de identificación 🛡️',
   'chat.dmClosed': 'Este usuario tiene los mensajes privados cerrados.',
   'chat.whisperClosed': 'Este usuario no acepta susurros.',
   'profile.deleteAccount': 'Eliminar mi cuenta',
@@ -885,6 +891,12 @@ const _en = {
   'chat.systemLeft': '{nick} left',
   'chat.systemMuted': 'A user was muted in this room',
   'chat.systemBanned': 'A user was banned from this room',
+  'chat.systemSpam':
+      '⚠️ Slow down: 1-minute mute for flooding the room',
+  'chat.spamTooLong':
+      'Your message was not sent: it is over 500 characters. Please shorten it 🙏',
+  'chat.spamIdData':
+      'Your message was not sent: it looks like a phone or ID number 🛡️',
   'chat.dmClosed': 'This user has direct messages closed.',
   'chat.whisperClosed': 'This user does not accept whispers.',
   'profile.deleteAccount': 'Delete my account',

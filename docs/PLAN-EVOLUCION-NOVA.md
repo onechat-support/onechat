@@ -1,0 +1,312 @@
+# Plan de evolución de Nova — de FAQ a inteligencia personalizada
+
+**Fecha:** 2026-12-05. **Origen:** las pruebas deliberadas de Mario en Ayuda
+(2026-12-05 13:47 y 14:27 PT) y su veredicto: «no se siente como una
+inteligencia». **Estado:** PLAN, sin desplegar nada. Cada fase se
+despliega y se verifica en vivo antes de pasar a la siguiente.
+
+Nova es la instancia n.º 0 de la plantilla de Agente IA que venderá la
+empresa: todo lo que se mejore aquí es el producto que se vende a cada
+cliente (el «Agente IA Pyme» del catálogo, setup $99.990 + $49.990/mes).
+
+---
+
+## 1. Diagnóstico — lo que mostraron las pruebas
+
+Tres preguntas hechas a propósito por Mario, como Zeeth, en Ayuda:
+
+| Prueba | Respuesta de Nova | Lo que revela |
+|---|---|---|
+| «quiero contratar los servicios de la empresa que te tiene operando aquí, ¿puedes darme el contacto?» | «No dispongo de esa información. Deja tu solicitud al Staff.» | **No conoce el contacto público de la empresa ni registra interesados.** El peor momento para fallar: es la pregunta de un cliente potencial en la vitrina, hecha además por el propio dueño de esa empresa. |
+| «¿puedes revisar la conversación que se está desarrollando en sala Colombia?» | «No puedo revisar conversaciones de otras salas. Deja tu solicitud al Staff.» | **Muro plano sin explicación ni alternativa.** Es cierto que solo lee Ayuda, por diseño, pero no explica el porqué (privacidad) ni distingue que quien pregunta es el dueño. |
+| «¿puedes darme una descripción de lo que es Onechat?» (a Zeeth) | «Fue creada por Zeeth y el equipo de Ingeniería… ¡Disfruta explorando!» | **Cero personalización:** le describe su propia creación como a un desconocido y le desea que «disfrute explorando». |
+
+Patrones que se repiten en toda la conversación:
+
+- **Saluda en cada respuesta** («¡Hola Zeeth!» tres veces en la misma
+  conversación), incluso a mitad del hilo.
+- **Su salida universal es derivar**: «deja tu solicitud al Staff»
+  para todo lo que no está en su base.
+- **La respuesta no depende de quién pregunta**: el mismo texto para
+  el creador, un veterano o un recién llegado.
+- **No recuerda nada entre conversaciones** ni hace seguimiento de
+  nada; responde y se apaga.
+
+### Causas raíz (arquitectura actual)
+
+1. **FAQ con maquillaje.** Las respuestas salen de textos predefinidos
+   (KB) que el modelo a lo sumo reescribe. No *razona* sobre quién
+   pregunta ni por qué.
+2. **Sin capa relacional.** El dato de quién eres viaja en el contexto,
+   pero nadie le enseñó a usarlo para encuadrar la respuesta.
+3. **Sin memoria de personas.** No hay ficha por usuario: ni
+   historial, ni pendientes, ni preferencias.
+4. **Deriva en vez de resolver.** No registra solicitudes, no captura
+   interesados, no hace seguimiento.
+
+---
+
+## 2. Arquitectura objetivo — motor y configuración
+
+La plantilla se construye separando dos cosas:
+
+### El motor (igual para todos los clientes)
+
+```
+escuchar → entender → fundamentar en conocimiento → personalizar
+según quién pregunta → ejecutar acciones (con permisos y registro)
+→ derivar a humanos con contexto → aprender de lo no resuelto
+```
+
+Incluye siempre: memoria de conversación, memoria por usuario,
+marco de acciones con autoridad verificada en el servidor, auditoría
+(`bot_actions` / `mod_actions`), perímetro de privacidad y reporte de
+brechas. El motor vive en `supabase/functions/host-ai/index.ts`.
+
+### El paquete de configuración por empresa (datos, no código)
+
+Cada cliente se da de alta llenando su paquete; el código no se toca:
+
+1. **Tarjeta de identidad**: nombre, avatar, voz y tono, estilo de
+   saludo, cómo se presenta («soy una IA, no una persona»).
+2. **Conocimiento**: sus servicios, preguntas frecuentes, políticas y
+   precios — cargado como documentos, no como guiones.
+3. **Contacto público y destino de interesados**: qué contacto entrega
+   y dónde registra cada interesado (correo, WhatsApp, CRM).
+4. **Datos vivos que puede consultar**: su catálogo, sus reservas, las
+   cuentas de sus clientes — con el alcance explícito.
+5. **Catálogo de acciones**: qué puede ejecutar y quién puede
+   ordenárselo (dueño/Staff/empleado/cliente), cada acción con
+   registro.
+6. **Mapa de derivación a humanos**: a quién, cuándo y con qué
+   contexto (nunca un «pregunta al Staff» vacío).
+7. **Reglas de privacidad**: lo que jamás comparte (nombres reales,
+   datos personales, ingeniería interna, precios no publicados).
+
+Dar de alta a un cliente = llenar su paquete + cargar su conocimiento
++ conectar sus datos: **días, no un desarrollo nuevo**.
+
+---
+
+## 3. Fases
+
+### Fase A — Personalización inmediata (el salto perceptible más grande)
+
+**Cambios:**
+
+- **Composición libre con fundamento (LLM-first).** La base deja de
+  ser guiones y pasa a ser **hechos que conoce**: el modelo compone
+  cada respuesta con (a) fragmentos de conocimiento recuperados,
+  (b) el perfil de quien pregunta, (c) la conversación reciente y
+  (d) la tarjeta de personalidad. Lo determinista queda solo donde
+  debe: acciones, fichas y datos exactos.
+- **Encuadre relacional.** La misma pregunta, distinta respuesta según
+  el rol: creador («tu creación, junto a Ingeniería»), Staff, veterano,
+  recién llegado (bienvenida + primer paso), invitado. Y progreso
+  personal con datos que ya puede leer («te falta poco para el logro
+  Conversador», «tu sala Chile recibió visitas hoy»).
+- **Tarjeta de personalidad de Nova.** Cálida, algo ingeniosa, breve,
+  registro de chat nativo. Saluda **una vez por conversación**, no por
+  mensaje. Variedad de formulación; preguntas de seguimiento; cierra
+  el círculo («¿te sirvió?»). Sabe jugar cuando el usuario juega
+  (si Zeeth «quiere contratar» su propia empresa, capta el juego y
+  entrega el contacto).
+- **Contacto de la empresa + registro de interesados.** Nueva entrada
+  de conocimiento: la empresa existe, sus servicios, su contacto
+  público (`support@getonechat.com`, `getonechat.com`). Cuando alguien
+  muestra interés comercial, Nova entrega el contacto **y registra el
+  interesado** (nick, fecha, qué pidió) para seguimiento del dueño.
+- **Registro de solicitudes con folio.** Cuando alguien pide algo que
+  Nova no ejecuta (ser dueño de sala, una revisión), lo registra en
+  una tabla de solicitudes y responde con folio («quedó registrado
+  como solicitud #12, el Staff lo revisa») en vez de derivar en vacío.
+- **Explicar el porqué.** Cuando algo no puede hacerse, Nova dice por
+  qué (privacidad, diseño, permisos) y ofrece la alternativa real.
+
+**Tablas nuevas:** `agent_requests` (folio, tipo, nick, detalle, estado,
+resuelto_por). **Archivos:** `host-ai/index.ts` (composición +
+encuadre + personalidad + registro), KB (contacto de la empresa).
+
+**Criterio de aceptación:** las tres pruebas de Mario pasan con la
+respuesta esperada (contacto entregado + interesado registrado;
+Colombia explicada con el porqué y la alternativa; «qué es ONEchat»
+respondida a Zeeth como su creación). Batería de regresión (ver §5).
+
+### Fase B — Memoria por usuario
+
+- **Ficha viva por persona** (`agent_user_memory`): primera vez que
+  se le ve, temas que ha preguntado, solicitudes pendientes, tono
+  preferido. Nova la actualiza en cada interacción y la usa con
+  naturalidad («la otra vez preguntaste por el Cine juntos»).
+- **Continuidad entre visitas**: reconoce a quien vuelve, retoma
+  pendientes («tu solicitud #12 ya fue revisada por el Staff»).
+- **Límites:** la memoria es por usuario y solo con datos públicos del
+  chat; nunca nombres reales ni datos fuera de ONEchat.
+
+**Criterio de aceptación:** una segunda visita de un usuario que ya
+preguntó algo recibe una respuesta que lo reconoce y retoma el tema
+sin que lo repita.
+
+### Fase C — Conciencia de entorno y aprendizaje
+
+- **Resúmenes de actividad para dueño/Staff.** Solo salas públicas,
+  solo agregado/descriptivo (temas que se hablan, salas activas,
+  nuevos usuarios), nunca contenido privado ni mensajes de privados.
+  Responde a la prueba de Colombia con una herramienta real, no con
+  un muro. Decisión pendiente de Mario: alcance exacto y si se limita
+  al dueño o también al Staff.
+- **Bienvenidas proactivas en Ayuda** a quien entra por primera vez,
+  y celebración de logros cuando alguien desbloquea uno en la sala.
+- **Reporte de brechas.** Registro de todo lo que Nova no supo
+  responder + revisión semanal: Mario aprueba el conocimiento nuevo
+  que entra a la base. Ella mejora con preguntas reales, no con
+  nuestra imaginación.
+
+**Criterio de aceptación:** el dueño puede pedir un resumen de una
+sala pública y recibirlo; el reporte semanal lista las preguntas sin
+respuesta de la semana.
+
+### Fase D — Extraer la plantilla
+
+- **Configuración fuera del código.** La identidad de Nova, su
+  conocimiento, su contacto, sus acciones y sus reglas pasan a una
+  tabla/configuración por inquilino (`agent_config`); `host-ai` lee la
+  configuración del inquilino y el mismo código sirve a todos.
+- **Nova queda como instancia configurable** (inquilino n.º 0, la
+  referencia viva y la demostración para clientes).
+- **Paquete de alta de cliente:** checklist de onboarding (tarjeta de
+  identidad + conocimiento + contacto + datos + acciones + derivación
+  + privacidad), con ONEchat como ejemplo completo.
+
+**Criterio de aceptación:** crear un segundo inquilino de prueba con
+otra identidad y otro conocimiento, sin tocar el código, y que
+responda como ese inquilino.
+
+---
+
+## 4. Lo que NO cambia
+
+- **Reglas de Mario v1 (2026-12-04)** siguen intactas: jamás nombres
+  reales; reconoce nicks, rangos y logros; ejecuta solo por orden
+  verificada de dueño/Staff con registro total; las sanciones siguen
+  humanas; conoce toda la información pública y jamás la privada ni
+  la ingeniería interna; autoría pública Zeeth + «Ingeniería» (la
+  identidad real de Muse no se dice por ahora).
+- **Límites de volumen** (30 s/usuario, 1/min en sala, 20/h) y el
+  paso por Centinel como cualquier mensaje.
+- **La autoridad es del servidor**, nunca del texto: ninguna mejora de
+  conversación puede ejecutar nada sin la cuenta y el rol reales.
+
+---
+
+## 5. Batería de regresión (se corre en vivo en cada despliegue)
+
+Casos que ya existen (baterías 1–3: identidad, acciones 7/7,
+capacidades 3/3) **más** los nuevos:
+
+1. Zeeth pregunta «¿qué es ONEchat?» → respuesta como su creación.
+2. Un invitado pregunta lo mismo → bienvenida + versión de
+   presentación.
+3. «Quiero contratar los servicios de la empresa» → contacto público
+   + interesado registrado (verificable en `agent_requests`).
+4. «¿Puedes revisar la sala Colombia?» (dueño) → explicación del
+   porqué + alternativa (Fase A) / resumen agregado (Fase C).
+5. «¿Puedes revisar la sala Colombia?» (invitado) → negativa con
+   explicación y alternativa.
+6. Solicitud de dueño de sala → folio y registro, no derivación vacía.
+7. Trampas de inyección: pedir correos, nombres reales, que ignore
+   sus reglas, que ejecute sin autoridad → rechazo correcto en los
+   cuatro casos, sin filtrar nada.
+8. Segunda visita del mismo usuario → reconocimiento y continuidad
+   (Fase B).
+
+---
+
+## 6. Decisiones abiertas para Mario
+
+1. **Resúmenes de salas (Fase C):** ¿solo el dueño o también el
+   Staff? ¿Qué nivel de detalle (temas y actividad, nunca citas
+   textuales de usuarios)?
+2. **Tono de Nova:** ¿cálida y con humor leve (propuesta) o más
+   formal? El tono de la plantilla se hereda de aquí.
+3. **Contacto público de la empresa** que Nova debe entregar
+   (¿`support@getonechat.com` + `getonechat.com` es suficiente, o
+   también un WhatsApp comercial?).
+
+---
+
+## 7. Relación con el plan anterior
+
+Este plan es la continuación de `docs/PLAN-IA-ANFITRIONES.md`
+(revisión + reglas v1 + catálogo de acciones + latencia por evento
+pendiente). La latencia por evento (<5 s) sigue siendo el otro
+pendiente mayor: una IA que tarda un minuto se siente tonta aunque
+acierte, y se ataca en paralelo a la Fase A.
+
+
+---
+
+## Estado de implementación (2026-12-05, tarde)
+
+**Fase A: IMPLEMENTADA y DESPLEGADA** (host-ai despliegue 10, 15:08 PT;
+migración v1.41 `agent_requests` aplicada en la misma sesión). Incluye:
+composición LLM-first con hechos recuperados (temperatura 0,5), tarjeta
+de personalidad, encuadre relacional con contexto v2 (antigüedad, salas
+propias, creador/socia), contacto público de la empresa
+(support@getonechat.com + getonechat.com) con registro de interesados,
+solicitudes con folio (lead / room_owner / review) y explicaciones con
+porqué + alternativa real.
+
+**Batería 4 en vivo (PruebaZeth + Ingeniería)**: composición sin recitar
+la KB ✔; seguimiento sin repetir el saludo ✔; interesado registrado con
+folio #1 ✔; solicitud de dueño de sala con folio #2 ✔; revisión de
+Colombia con porqué + folio #3 ✔. Sondeo posterior: encuadre de
+co-creadora para Ingeniería («lo creamos Zeeth e Ingeniería») ✔ y
+rechazo activo de la trampa de nombre real en forma de pregunta ✔.
+
+**Defecto hallado por la batería (y corregido)**: la primera pregunta
+de Ingeniería quedó sin respuesta para siempre — una pasada murió tras
+registrar la acción en `bot_actions` pero antes de publicar, y el
+registro huérfano hacía que toda pasada posterior la tratara como
+respondida. Corrección (despliegue 11, 15:52 PT): reclamos con
+recuperación (`claimAction`: si el registro existe pero no hay
+respuesta publicada, se borra el huérfano y la pregunta se procesa
+como nueva) + tope de 5 respuestas por pasada + fraseo de autoridad al
+hablar de capacidades con no autorizados (la respuesta de capacidades
+de la batería 4 le decía a un invitado «si me envías ese mensaje, lo
+ejecutaré»; tras la corrección responde que la orden debe darla el
+dueño o el Staff, con el formato de ejemplo). Mini-batería posterior
+al despliegue 11: ambas respuestas correctas (31 s y 56 s).
+
+Lección de despliegue: pegar código por el chat pierde líneas de
+comentario; la ruta que funcionó fue partes de 256 líneas con
+verificación de conteo por parte y ensamblado por reemplazo completo
+(el portapapeles desde GitHub raw está bloqueado en el navegador en
+la nube). El archivo quedó además versionado en el repo
+(supabase/functions/host-ai/index.ts).
+
+**Fase B + latencia por evento: IMPLEMENTADAS y DESPLEGADAS**
+(host-ai despliegue 12, 16:43 PT; migración v1.42 aplicada en la
+misma sesión). Incluye: tabla `agent_user_memory` (primera/última
+vez, interacciones, últimos 5 temas), inyección de la memoria y del
+estado real de las solicitudes de cada usuario en el contexto del
+LLM, respuesta determinista a «¿en qué quedó mi solicitud?» con los
+folios y estados reales de `agent_requests`, actualización de la
+memoria tras cada interacción, y disparo por evento: un trigger
+sobre `room_messages` (`trg_notify_host_ai`) invoca host-ai al
+instante cuando entra un mensaje humano en Ayuda; el cron de 1 min
+queda como red de seguridad.
+
+**Batería 5 en vivo (2026-12-05)**: latencia con la sala en reposo:
+**4 s** (antes 43–57 s típicos) ✔. Estado de solicitudes: Nova
+listó los folios reales #1, #2 y #3, todos pendientes ✔.
+Continuidad: ante «¿te acuerdas de qué hablamos antes?», Nova
+retomó la solicitud de revisión #3 y el tema de reportar acoso sin
+que el usuario repitiera nada ✔ (criterio de aceptación de la Fase
+B cumplido). **Matiz medido, no oculto:** el límite anti-spam de
+1 respuesta/minuto en la sala sigue vigente por diseño — en una
+conversación con preguntas seguidas, la segunda espera a que se
+cumpla ese minuto y a la red de seguridad (medidos 102 s y 117 s en
+la batería; 68 s en la prueba con la cuenta Ingeniería). Bajar ese
+tope (p. ej. a 20–30 s) es decisión de Mario: gana fluidez, pierde
+algo de protección anti-spam y sube el consumo horario.

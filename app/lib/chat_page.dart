@@ -80,6 +80,17 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   bool get _isStaffGlobal =>
       widget.myProfile['global_role'] == 'staff' ||
       widget.myProfile['global_role'] == 'owner';
+
+  /// Anti-spam v1.43: el tope de 500 caracteres del campo es el
+  /// espejo del que aplica el servidor. No rige en la sala Ayuda
+  /// (terreno del Staff) ni para las cuentas exentas en el
+  /// servidor (Staff/dueño e Ingeniería).
+  static const _ayudaRoomId = 'a755b610-5c1f-4d35-92a5-0f9625962159';
+  static const _ingenieriaUid = 'a6b09145-d761-49d6-9db5-3df586c36f6f';
+  bool get _spamCapped =>
+      _roomId != _ayudaRoomId &&
+      !_isStaffGlobal &&
+      _svc.myUid != _ingenieriaUid;
   bool get _isRoomOwner => _isOwnerUid(_svc.myUid);
 
   /// ¿Este uid es dueño de la sala? Con el modelo de dos
@@ -535,6 +546,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       'leave' => t('chat.systemLeft', {'nick': nick}),
       'mod:mute' => t('chat.systemMuted'),
       'mod:ban' => t('chat.systemBanned'),
+      'mod:spam' => t('chat.systemSpam'),
       _ => code,
     };
     return Padding(
@@ -694,8 +706,17 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     } catch (e) {
       if (!mounted) return;
       setState(() => _messages.remove(temp));
+      // Anti-spam v1.43: el servidor anula el envío con una
+      // señal conocida; se traduce a una nota amable en vez del
+      // error crudo.
+      final rawErr = '$e';
+      final note = rawErr.contains('ANTISPAM_ID_DATA')
+          ? t('chat.spamIdData')
+          : rawErr.contains('ANTISPAM_TOO_LONG')
+              ? t('chat.spamTooLong')
+              : t('chat.sendFailed', {'e': '$e'});
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(t('chat.sendFailed', {'e': '$e'}))),
+        SnackBar(content: Text(note)),
       );
     } finally {
       if (mounted) setState(() => _sending = false);
@@ -1319,9 +1340,11 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                       controller: _input,
                       focusNode: _inputFocus,
                       enabled: mutedUntil == null,
+                      maxLength: _spamCapped ? 500 : null,
                       textInputAction: TextInputAction.send,
                       onSubmitted: (_) => _send(),
                       decoration: InputDecoration(
+                        counterText: '',
                         hintText: mutedUntil != null
                             ? t('chat.mutedHint')
                             : _whisperTo != null

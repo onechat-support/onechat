@@ -2,18 +2,20 @@
 // + Fase A 2026-12-05): el motor de Nova, la anfitriona IA.
 // + fiabilidad batería 4 (reclamos recuperables) 2026-12-05.
 // + Fase B (memoria por usuario) y latencia por evento (v1.42).
+// + Ayuda sin límites anti-spam para Nova (v1.43, 2026-12-05).
 //
-// Hermana de host-bot (UNO, v1.31). La invoca pg_cron cada
-// 1 minuto vía pg_net (migración v1.39). En cada pasada, con el
-// rol de servicio:
+// Hermana de host-bot (UNO, v1.31). La despierta cada mensaje
+// nuevo de Ayuda (trigger por evento, v1.42); pg_cron la invoca
+// cada 1 minuto como red de seguridad (v1.39). En cada pasada,
+// con el rol de servicio:
 //  1) Lee mensajes nuevos de la sala Ayuda desde su cursor
 //     (bot_state 'ai_cursor') y avanza el cursor SOLO sobre
-//     mensajes resueltos: una pregunta bloqueada por los topes
-//     (1/min, 30 s/usuario, 20/h) queda PENDIENTE para la
-//     próxima pasada, nunca se pierde (corregido 2026-12-05:
-//     antes el cursor avanzaba igual y la pregunta se
-//     descartaba en silencio). Idempotente: ninguna respuesta
-//     se duplica entre pasadas.
+//     mensajes resueltos: si una pasada se corta (tope interno
+//     de 5 respuestas por pasada, contra timeouts), el resto
+//     queda PENDIENTE para la próxima pasada, nunca se pierde
+//     (corregido 2026-12-05: antes el cursor avanzaba igual
+//     y la pregunta se descartaba en silencio). Idempotente:
+//     ninguna respuesta se duplica entre pasadas.
 //  2) Responde cuando alguien le pregunta: mención a «Nova» o
 //     un mensaje con forma de pregunta sobre la app.
 //  3) La respuesta sale de la base de conocimiento de ONEchat
@@ -52,10 +54,10 @@
 //
 // Reglas de oro (las de todos los bots de Mario): Nova se
 // identifica siempre como IA, NUNCA modera ni sanciona ni
-// promete funciones, volumen bajo (enfriamiento de 30 s por
-// usuario, máx. 1 respuesta por minuto en la sala y 20 por
-// hora), y sus mensajes pasan por Centinel como los de
-// cualquiera. Ignora los comandos con «!» (son de UNO).
+// promete funciones, y sus mensajes pasan por Centinel como
+// los de cualquiera. Ignora los comandos con «!» (son de
+// UNO). Sin topes anti-spam en Ayuda desde la v1.43: Ayuda
+// es terreno del Staff y Nova responde sin límites.
 import { createClient } from "jsr:@supabase/supabase-js@2";
 
 const corsHeaders = {
@@ -72,9 +74,9 @@ function json(body: unknown, status = 200) {
   });
 }
 
-const USER_COOLDOWN_MS = 30 * 1000;      // 1 respuesta / 30 s / usuario
-const ROOM_GAP_MS = 60 * 1000;           // máx. 1 respuesta / min en Ayuda
-const HOURLY_CAP = 20;                   // máx. 20 respuestas por hora
+// Sin constantes de límite: desde la v1.43 (directiva de Mario,
+// 2026-12-05) la sala Ayuda es terreno del Staff y Nova no tiene
+// topes anti-spam (ni por minuto, ni por usuario, ni por hora).
 const AYUDA_ID = "a755b610-5c1f-4d35-92a5-0f9625962159";
 const UNO_UID = "f8b3165e-193a-41ad-b6eb-bc358691b780";
 const ZEETH_UID = "0a2c093a-59c5-42db-bb59-5c845b6b34f2";
@@ -1412,7 +1414,9 @@ Deno.serve(async (req: Request) => {
 
   const summary = { processed: 0, answered: 0, escalated: 0, skipped: 0, actions: 0 };
 
-  // Última publicación de Nova en la sala (tope 1/min).
+  // Última publicación de Nova en la sala — SOLO alimenta la
+  // regla del saludo único (no saludar dos veces seguidas); ya
+  // no limita nada (v1.43: Ayuda sin límites anti-spam).
   let lastPostAt = 0;
   {
     const { data } = await db.from("room_messages")
@@ -1423,18 +1427,6 @@ Deno.serve(async (req: Request) => {
       .limit(1);
     if (data?.[0]) lastPostAt = new Date(data[0].created_at).getTime();
   }
-  // Respuestas en la última hora (tope horario).
-  let hourCount = 0;
-  {
-    const since = new Date(Date.now() - 3600 * 1000).toISOString();
-    const { count } = await db.from("bot_actions")
-      .select("id", { count: "exact", head: true })
-      .eq("kind", "ai_answer")
-      .gte("created_at", since);
-    hourCount = count ?? 0;
-  }
-  const canPost = () =>
-    Date.now() - lastPostAt >= ROOM_GAP_MS && hourCount < HOURLY_CAP;
 
   const cursor = await getState(db, "ai_cursor");
   let lastId = Number(cursor.last_id ?? 0);
@@ -1490,10 +1482,6 @@ Deno.serve(async (req: Request) => {
     if (!order && !request && !isQuestion(body)) {
       lastId = Math.max(lastId, m.id);
       continue;
-    }
-    if (!canPost()) {
-      summary.skipped++;
-      break;
     }
 // Reclamo de idempotencia con recuperación (defecto hallado
 // en la batería 4, 2026-12-05): si una pasada moría DESPUÉS de
@@ -1603,20 +1591,6 @@ async function claimAction(
       continue;
     }
 
-    // Enfriamiento por usuario (30 s).
-    {
-      const since = new Date(Date.now() - USER_COOLDOWN_MS).toISOString();
-      const { data: recent } = await db.from("bot_actions")
-        .select("id")
-        .eq("kind", "ai_answer")
-        .eq("uid", m.sender_uid)
-        .gte("created_at", since)
-        .limit(1);
-      if (recent && recent.length > 0) {
-        summary.skipped++;
-        break;
-      }
-    }
     // Tope por pasada (seguro contra timeouts de la función):
     // el resto queda pendiente para la pasada siguiente.
     if (summary.answered >= 5) {
@@ -1696,7 +1670,6 @@ async function claimAction(
       lastPostAt = Date.now();
       await touchMemory(db, m.sender_uid,
         asker?.nick ?? m.sender_nickname, topicOf(body));
-      hourCount++;
       if (reply === ESCALATION) summary.escalated++;
       else summary.answered++;
     }

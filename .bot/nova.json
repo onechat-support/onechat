@@ -1,0 +1,7 @@
+{
+  "account": "Nova",
+  "uid": "843eb0a7-2918-4b2b-b74a-0d3d742d87af",
+  "type": "auth-anonima (patron PruebaZeth/UNO)",
+  "session_file": ".bot/nova_session.json",
+  "note": "Anfitriona IA de la sala Ayuda. Nick PROVISIONAL: el definitivo lo elige Mario. El alta por correo sigue pendiente del SMTP de Auth; el motor publica con rol de servicio y no depende de esto."
+}
