@@ -228,8 +228,14 @@ capacidades 3/3) **más** los nuevos:
 1. **Resúmenes de salas (Fase C): RESUELTA el 2026-12-05** —
    alcance A3 (dueño + Staff + dueños de sala solo la suya) y
    detalle B2 (temas + actividad + hechos notables, nunca citas).
-2. **Tono de Nova:** ¿cálida y con humor leve (propuesta) o más
-   formal? El tono de la plantilla se hereda de aquí.
+2. **Tono de Nova: RESUELTA el 2026-12-05** — Mario la definió
+   como una versión de SU estilo en los chats: sarcástica con
+   cariño, asertiva y un tanto enigmática; se ríe y hace reír.
+   Límites: el sarcasmo jamás apunta a quien pide ayuda de
+   buena fe ni aparece en temas serios. Desplegado en la
+   tarjeta de personalidad (despliegue 18 de host-ai). El
+   nombre «Nova» también quedó DEFINITIVO el mismo día
+   (bautizada por Muse; Mario ratificó: «así se va a quedar»).
 3. **Contacto público de la empresa** que Nova debe entregar
    (¿`support@getonechat.com` + `getonechat.com` es suficiente, o
    también un WhatsApp comercial?).
@@ -328,3 +334,37 @@ curso: migración v1.46 (tabla agent_knowledge_gaps) y despliegue
 14 de host-ai (resúmenes con autoridad verificada, registro de
 brechas con reporte para dueño/Staff, bienvenida de primera vez
 y celebración de logros recientes).
+
+**Fase C COMPLETA (2026-12-05, noche).** Despliegues 14–17 de
+host-ai y batería completa superada: denegación sin autoridad
+sin filtrar contenido (folio), resumen B2 al dueño de la sala
+(solo su sala) y al Staff (todas), reporte de brechas funcional.
+La batería cazó tres defectos reales, todos corregidos y
+re-verificados: (15) Nova mezclaba la conversación de la sala
+con la memoria personal de quien preguntaba — cazado por Mario
+en vivo; (16) respuesta DETERMINISTA a «¿de qué estábamos
+hablando?» desde la memoria personal + detector de brechas
+para derivaciones parafraseadas por el LLM + regla
+anti-invención; (17) el «modo oscuro» SÍ existe (Perfil → Tema
+de la app → Oscuro): entró a la KB con los pasos reales y la
+pregunta dejó de ser brecha. Fixtures temporales de la batería
+(dueño de Europa y rol Staff de Ingeniería) restaurados y
+verificados. La Fase C queda cerrada sin pendientes.
+
+**Despliegues 18–20 (2026-12-05, noche, tras la Fase C).**
+(18) Personalidad renovada por decisión de Mario: Nova es una
+versión de su estilo en los chats — sarcástica con cariño,
+asertiva y enigmática. (19) La batería de personalidad cazó un
+defecto grave de contenido: una usuaria acosada recibía el
+tutorial de privados (la KB no tenía claves de acoso) →
+entrada de seguridad personal de claves dominantes (bloquear +
+reportar); re-prueba 3/3 sobria. (20) Prueba EN VIVO de Mario
+en Ayuda: Nova quedaba muda ante comentarios casuales del hilo
+y respondía mensajes @ a Ingeniería en tercera persona. Causa:
+la puerta `isQuestion` solo dejaba pasar preguntas. Corrección:
+carril de conversación (mención a Nova sin preguntar, o
+continuación del hilo ≤10 min), puerta `addressedElsewhere`
+(los @ a otra persona ya no los responde) y regla de primera
+persona en el prompt. Batería tools/test_conversacion.py
+replicando su escena: 5/5. El nombre «Nova» es DEFINITIVO
+(Mario, 2026-12-05).

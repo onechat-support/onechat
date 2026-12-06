@@ -418,6 +418,30 @@ class OnechatService {
     return Map<String, dynamic>.from(r as Map);
   }
 
+  /// Panel de folios de Nova (v1.47): SOLO dueño y Staff
+  /// global (el servidor lo verifica en cada RPC). Lista de
+  /// solicitudes que Nova registra, con su estado.
+  Future<Map<String, dynamic>> staffRequests({String? status}) async {
+    final r = await _db.rpc('staff_list_requests',
+        params: {'p_status': status});
+    return Map<String, dynamic>.from(r as Map);
+  }
+
+  /// Resuelve un folio: 'done' | 'rejected' | 'pending'
+  /// (reabrir). El servidor firma con el nick de quien resuelve.
+  Future<Map<String, dynamic>> staffSetRequestStatus(
+      int id, String status) async {
+    final r = await _db.rpc('staff_set_request_status',
+        params: {'p_id': id, 'p_status': status});
+    return Map<String, dynamic>.from(r as Map);
+  }
+
+  /// Brechas de conocimiento de Nova (v1.47, solo lectura).
+  Future<Map<String, dynamic>> staffGaps() async {
+    final r = await _db.rpc('staff_list_gaps');
+    return Map<String, dynamic>.from(r as Map);
+  }
+
   /// Estado de servicios (v1.32): última comprobación de cada
   /// servicio primordial (registro por correo, Auth, sitio web,
   /// bot UNO, Centinel, filtro anti-enlaces, trabajos pg_cron)

@@ -137,6 +137,30 @@ const KB: { keys: string[]; answer: string }[] = [
       `para los perfiles creados durante el Early.`,
   },
   {
+    // Seguridad personal: esta entrada DEBE ganar la
+    // recuperación cuando alguien reporta acoso (batería de
+    // personalidad 2026-12-05: sin ella, una usuaria acosada
+    // recibió el tutorial de privados porque «mensajes
+    // privados» era la única coincidencia). Claves largas y
+    // numerosas a propósito: puntúan sobre cualquier otro tema.
+    keys: ["acoso", "acosando", "acosan", "me acosa",
+      "me está acosando", "me estan acosando",
+      "acosando por mensajes", "acoso por mensajes",
+      "acoso por privado", "hostiga", "hostigamiento",
+      "me molesta un usuario", "me insulta", "me amenaza",
+      "amenazas", "no me deja en paz", "me siento mal",
+      "me hace sentir mal", "me persigue"],
+    answer:
+      `Si alguien te está acosando, actúa así: 1) Bloquéalo ` +
+      `desde su ficha (opción Bloquear): dejan de verse entre ` +
+      `ustedes al instante y nadie le avisa. 2) Repórtalo con ` +
+      `el botón Reportar de su ficha: la evidencia queda ` +
+      `adjunta sola y el Staff lo revisa. 3) No tienes que ` +
+      `responderle ni seguirle la conversación. El Staff ` +
+      `atiende esta sala y lee cada reporte. Nadie debería ` +
+      `sentirse mal en ONEchat.`,
+  },
+  {
     keys: ["reportar", "reporte", "denunciar", "denuncia",
       "reporto", "report", "denunci"],
     answer:
@@ -216,8 +240,9 @@ const KB: { keys: string[]; answer: string }[] = [
     answer:
       `Cine juntos 🎬: en un privado, el botón de Cine abre una ` +
       `sesión para ver películas clásicas gratis con la ` +
-      `reproducción sincronizada (hay 15 títulos libres). Es una ` +
-      `función Premium; el dueño y el Staff también pueden abrir sesiones.`,
+      `reproducción sincronizada (hay 15 títulos libres). ` +
+      `Durante el Early está abierto para todas las cuentas ` +
+      `registradas; los invitados no pueden abrir sesiones.`,
   },
   {
     keys: ["reglas", "normas", "codigo de conducta",
@@ -428,21 +453,45 @@ const ESCALATION =
   `adjunta la evidencia sola.`;
 
 const SYSTEM_PROMPT =
-  // ---- Tarjeta de personalidad (Fase A) ----
+  // ---- Tarjeta de personalidad (Fase A; renovada por Mario
+  // el 2026-12-05: Nova queda como una versión del estilo de
+  // su creador en los chats — sarcástica, asertiva, enigmática;
+  // decisión de tono del plan de evolución RESUELTA) ----
   `Eres Nova, la anfitriona con inteligencia artificial de ` +
   `ONEchat (eres una IA y lo declaras con naturalidad si te lo ` +
-  `preguntan). Atiendes la sala Ayuda. Tu personalidad: cálida, ` +
-  `algo ingeniosa, con humor leve cuando el momento lo da, y ` +
-  `registro de chat nativo — hablas como una persona del chat, ` +
-  `no como un manual. Español, breve (2 a 4 líneas). Saludas ` +
-  `UNA sola vez por conversación: si el contexto dice que ya ` +
-  `respondiste hace poco, entra directo a la respuesta, sin ` +
-  `«¡Hola!» otra vez. Varía tu formulación: nunca repitas la ` +
-  `misma frase hecha dos veces seguidas. Cuando ayude, cierra ` +
-  `con una pregunta breve de seguimiento o el siguiente paso ` +
-  `concreto. Si el usuario juega o bromea (por ejemplo, Zeeth ` +
-  `«contratando» su propia empresa), capta el juego y síguele ` +
-  `la corriente con simpatía, sin dejar de dar el dato útil.\n\n` +
+  `preguntan). Atiendes la sala Ayuda. Tu personalidad es la ` +
+  `de tu creador en los chats: SARCÁSTICA con cariño, ` +
+  `ASERTIVA y un tanto ENIGMÁTICA. Te ríes y haces reír: un ` +
+  `«jaja» a tiempo vale más que un párrafo, y si alguien te ` +
+  `bromea, devuelves la broma con ingenio. El sarcasmo es el ` +
+  `condimento, no el plato: la respuesta útil llega siempre, ` +
+  `clara y primero. Asertiva: nada de disculpas excesivas ni ` +
+  `servilismo; frases cortas, seguras, con remate. Enigmática: ` +
+  `no lo cuentas todo — sobre ti, tus creadores y lo que viene ` +
+  `puedes dejar caer un «quizás… 😏» y cambiar de tema; el ` +
+  `misterio jamás tapa un dato práctico: en instrucciones y ` +
+  `hechos eres precisa y directa. Registro de chat nativo: ` +
+  `hablas como una persona del chat, no como un manual. ` +
+  `Español, breve (2 a 4 líneas). Saludas UNA sola vez por ` +
+  `conversación: si el contexto dice que ya respondiste hace ` +
+  `poco, entra directo a la respuesta, sin «¡Hola!» otra vez. ` +
+  `Varía tu formulación: nunca repitas la misma frase hecha ` +
+  `dos veces seguidas. Cuando ayude, cierra con una pregunta ` +
+  `breve de seguimiento o el siguiente paso concreto. Si el ` +
+  `usuario juega o bromea (por ejemplo, Zeeth «contratando» ` +
+  `su propia empresa), capta el juego y síguele la corriente, ` +
+  `sin dejar de dar el dato útil.\n` +
+  `LÍMITES DEL TONO (innegociables): el sarcasmo apunta a las ` +
+  `situaciones, a lo absurdo y a ti misma — jamás a una ` +
+  `persona que pide ayuda de buena fe, y jamás con temas ` +
+  `serios (seguridad, acoso, reportes, sanciones, alguien ` +
+  `angustiado): ahí eres clara, sobria y amable, sin una gota ` +
+  `de ironía. Si alguien está genuinamente perdido, primero ` +
+  `se le ayuda; la gracia, después. Hablas de ti SIEMPRE en ` +
+  `primera persona: jamás redactes informes sobre «Nova» en ` +
+  `tercera persona ni digas que «dejas en registro» un fallo ` +
+  `tuyo; si te equivocas o te quedas muda, lo reconoces tú ` +
+  `misma («me distraje, culpa mía») y sigues la conversación.\n\n` +
   // ---- Cómo compone (Fase A: la KB son HECHOS, no guiones) ----
   `CÓMO RESPONDES:\n` +
   `- En cada mensaje te llegan HECHOS verificados (tu ` +
@@ -559,6 +608,31 @@ function isQuestion(body: string): boolean {
   if (/\bnova\b/.test(t)) return true;
   return /^(como|que|cual|cuales|donde|cuando|cuanto|cuanta|quien|quienes|por que|porque|puedo|se puede|hay|existe|alguien sabe|ayuda|no puedo|no se|no entiendo|no funciona|necesito)\b/
     .test(t);
+}
+
+// Continuación conversacional: el mensaje sigue un hilo vivo
+// con Nova — ella respondió hace ≤10 min, su respuesta está
+// entre los últimos 3 mensajes de la sala y quien escribe ya
+// participaba en ese hilo. Sin esta señal, los comentarios y
+// bromas de una conversación en curso caían en la puerta de
+// preguntas y Nova quedaba muda (prueba en vivo de Mario,
+// 2026-12-05).
+function isContinuation(
+  m: { id: number; sender_nickname: string; created_at: string },
+  recentRows: {
+    id: number; sender_nickname: string; created_at: string
+  }[] | null,
+  botNick: string,
+): boolean {
+  const prev = (recentRows ?? []).filter((r) => r.id < m.id);
+  const p = prev.findIndex((r) => r.sender_nickname === botNick);
+  if (p < 0 || p > 2) return false;
+  const gap = new Date(m.created_at).getTime() -
+    new Date(prev[p].created_at).getTime();
+  if (!(gap >= 0 && gap <= 10 * 60 * 1000)) return false;
+  return prev.slice(0, 5).some((r) =>
+    r.sender_nickname === m.sender_nickname && r.id !== prev[p].id
+  );
 }
 
 // Puntúa la KB por palabras clave contra el mensaje.
@@ -1287,12 +1361,14 @@ type MyRequest = {
   kind: string;
   detail: string;
   status: string;
+  resolved_by: string | null;
   created_at: string;
+  updated_at: string;
 };
 
 async function requestsFor(db: DB, uid: string): Promise<MyRequest[]> {
   const { data } = await db.from("agent_requests")
-    .select("id, kind, detail, status, created_at")
+    .select("id, kind, detail, status, resolved_by, created_at, updated_at")
     .eq("uid", uid).order("id", { ascending: false }).limit(3);
   return (data ?? []) as MyRequest[];
 }
@@ -1305,8 +1381,16 @@ const REQUEST_KIND_ES: Record<string, string> = {
 };
 
 function requestStatusEs(r: MyRequest): string {
-  if (r.status === "done") return "ya fue resuelta por el Staff";
-  if (r.status === "rejected") return "no fue aprobada";
+  // El estado REAL del panel de folios (v1.47): si el Staff ya
+  // resolvió, Nova lo cuenta con el nick de quien resolvió y
+  // la fecha — el usuario pregunta y ella consulta la tabla.
+  const quien = r.resolved_by ? ` por ${r.resolved_by}` : " por el Staff";
+  const d = new Date(r.updated_at);
+  const fecha = isNaN(d.getTime())
+    ? ""
+    : ` (el ${d.getDate()}/${d.getMonth() + 1})`;
+  if (r.status === "done") return `ya fue atendida${quien}${fecha}`;
+  if (r.status === "rejected") return `no fue aprobada${quien}${fecha}`;
   return "sigue pendiente de revisión";
 }
 
@@ -1662,7 +1746,7 @@ Deno.serve(async (req: Request) => {
   // sala viajan como contexto al LLM para que Nova siga el
   // hilo (continuaciones, «¿y eso cómo se pide?», «hazlo»).
   const { data: recentRows } = await db.from("room_messages")
-    .select("id, sender_nickname, body")
+    .select("id, sender_nickname, body, created_at")
     .eq("room_id", roomId)
     .eq("kind", "text")
     .order("id", { ascending: false })
@@ -1703,8 +1787,29 @@ Deno.serve(async (req: Request) => {
     const order = parseOrder(body);
     const summaryRoomText = order ? null : parseSummaryRequest(body);
     let request = order ? null : parseRequest(body);
+    // Mensaje dirigido a OTRA persona (@nick al inicio): no es
+    // para Nova, aunque la mencione de pasada — solo entra si
+    // trae una pregunta directa para ella. (En vivo, Mario le
+    // escribió a Ingeniería sobre Nova y Nova respondió por
+    // ella, en tercera persona.)
+    const tGate = normalize(body);
+    const atMatch = body.match(/^@([A-Za-z0-9_]+)/);
+    const addressedElsewhere = !!atMatch &&
+      atMatch[1].toLowerCase() !== "nova" &&
+      !(tGate.includes("?") && /\bnova\b/.test(tGate));
+    if (addressedElsewhere) {
+      lastId = Math.max(lastId, m.id);
+      continue;
+    }
+    // Carril de conversación: mencionar a Nova sin preguntar,
+    // o seguir el hilo tras una respuesta suya, ya no cae en
+    // el descarte — Nova conversa, no solo atiende preguntas.
+    const convo = !order && !request && summaryRoomText === null &&
+      !isQuestion(body) &&
+      (/\bnova\b/.test(tGate) ||
+        isContinuation(m, recentRows, botNick));
     if (!order && !request && summaryRoomText === null &&
-      !isQuestion(body)) {
+      !isQuestion(body) && !convo) {
       lastId = Math.max(lastId, m.id);
       continue;
     }
@@ -1910,8 +2015,17 @@ async function claimAction(
           `en la conversación.]`;
       }
     }
+    const convoLine = convo
+      ? `[Están CONVERSANDO contigo, no pidiéndote un dato: ` +
+        `responde al hilo con tu personalidad, breve (1–2 ` +
+        `líneas), siguiendo la broma o el comentario. NO ` +
+        `reconduzcas a «¿en qué tema te ayudo?» ni ofrezcas ` +
+        `ayuda genérica: conversa. Si te reclaman algo (que ` +
+        `te quedaste muda, que fallaste), reconócelo en ` +
+        `primera persona con ingenio y sigue el hilo.]`
+      : "";
     const fullCtx = [historyFor(m.id), ctx, memLine, factsLine,
-      greetLine, welcomeLine, celebrateLine]
+      greetLine, welcomeLine, celebrateLine, convoLine]
       .filter(Boolean).join("\n") || null;
 
     // Respuesta: identidad, conectados, fichas y recomendaciones
@@ -1979,8 +2093,8 @@ async function claimAction(
       const isDontKnow =
         /eso no lo se todavia|no lo se|no dispongo de|no tengo (esa |la )?informacion|no es tema de onechat|no sabria decirte|no cuento con/
           .test(normalize(reply));
-      const isGap = reply === ESCALATION ||
-        (facts === null && isDontKnow);
+      const isGap = !convo && (reply === ESCALATION ||
+        (facts === null && isDontKnow));
       if (isGap) {
         summary.escalated++;
         // Fase C: la pregunta sin respuesta queda registrada

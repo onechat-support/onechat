@@ -267,6 +267,22 @@ class _ControlPanelPageState extends State<ControlPanelPage> {
                     return _GlobalPanel(data: g);
                   },
                 ),
+              if (isStaff)
+                Card(
+                  child: ListTile(
+                    leading: const Icon(
+                        Icons.confirmation_number_outlined,
+                        color: OneChatColors.primary),
+                    title: Text(t('folios.entry')),
+                    subtitle: Text(t('folios.entrySub')),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () => Navigator.of(context).push(
+                      MaterialPageRoute(
+                        builder: (_) => const FoliosPage(),
+                      ),
+                    ),
+                  ),
+                ),
               _SectionTitle(t('dash.myRooms')),
               if (rooms.isEmpty)
                 Padding(
@@ -685,6 +701,254 @@ class _RoomDashboardPageState extends State<RoomDashboardPage> {
             ],
           );
         },
+      ),
+    );
+  }
+}
+
+/// Panel de folios de Nova (v1.47, pedido del dueño 2026-12-06):
+/// las solicitudes que Nova registra en Ayuda, visibles y
+/// RESOLUBLES solo por el dueño y el Staff global (el servidor
+/// lo verifica en cada RPC staff_*). Al resolver, el folio
+/// queda firmado con el nick de quien resolvió, y Nova lee ese
+/// mismo estado cuando el usuario le pregunta por su solicitud.
+class FoliosPage extends StatefulWidget {
+  const FoliosPage({super.key});
+
+  @override
+  State<FoliosPage> createState() => _FoliosPageState();
+}
+
+class _FoliosPageState extends State<FoliosPage> {
+  final _svc = OnechatService();
+  late Future<Map<String, dynamic>> _reqs = _svc.staffRequests();
+  late Future<Map<String, dynamic>> _gaps = _svc.staffGaps();
+  bool _busy = false;
+
+  void _reload() {
+    setState(() {
+      _reqs = _svc.staffRequests();
+      _gaps = _svc.staffGaps();
+    });
+  }
+
+  Future<void> _setStatus(int id, String status) async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    try {
+      final r = await _svc.staffSetRequestStatus(id, status);
+      if (!mounted) return;
+      if (r['error'] != null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(t('dash.forbidden'))),
+        );
+      }
+    } catch (_) {
+      // Sin red: se recarga igual para mostrar el estado real.
+    } finally {
+      if (mounted) {
+        setState(() => _busy = false);
+        _reload();
+      }
+    }
+  }
+
+  Widget _statusChip(String status) {
+    final color = status == 'done'
+        ? Colors.green
+        : status == 'rejected'
+            ? Colors.redAccent
+            : Colors.orange;
+    return Chip(
+      label: Text(t('folios.status.$status'),
+          style: const TextStyle(fontSize: 11)),
+      backgroundColor: color.withValues(alpha: 0.15),
+      side: BorderSide(color: color.withValues(alpha: 0.5)),
+      visualDensity: VisualDensity.compact,
+    );
+  }
+
+  Widget _requestCard(Map<String, dynamic> r) {
+    final id = _asInt(r['id']);
+    final status = '${r['status'] ?? 'pending'}';
+    final kind = '${r['kind'] ?? 'other'}';
+    return Card(
+      margin: const EdgeInsets.symmetric(vertical: 5),
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Text('#$id',
+                    style: const TextStyle(
+                        fontWeight: FontWeight.bold, fontSize: 16)),
+                const SizedBox(width: 8),
+                Chip(
+                  label: Text(t('folios.kind.$kind'),
+                      style: const TextStyle(fontSize: 11)),
+                  visualDensity: VisualDensity.compact,
+                ),
+                const Spacer(),
+                _statusChip(status),
+              ],
+            ),
+            const SizedBox(height: 4),
+            Text('${r['nickname'] ?? ''}',
+                style: const TextStyle(fontWeight: FontWeight.w600)),
+            if ((r['detail'] ?? '').toString().isNotEmpty) ...[
+              const SizedBox(height: 4),
+              Text('${r['detail']}'),
+            ],
+            const SizedBox(height: 4),
+            Text(_fmtDate(r['created_at']),
+                style: const TextStyle(
+                    color: OneChatColors.textSecondary, fontSize: 12)),
+            if (status != 'pending' &&
+                (r['resolved_by'] ?? '').toString().isNotEmpty)
+              Text(
+                '${t('folios.resolvedBy', {'nick': '${r['resolved_by']}'})} · ${_fmtDate(r['updated_at'])}',
+                style: const TextStyle(
+                    color: OneChatColors.textSecondary, fontSize: 12),
+              ),
+            const SizedBox(height: 6),
+            if (status == 'pending')
+              Row(
+                children: [
+                  FilledButton.icon(
+                    onPressed:
+                        _busy ? null : () => _setStatus(id, 'done'),
+                    icon: const Icon(Icons.check, size: 17),
+                    label: Text(t('folios.resolve')),
+                  ),
+                  const SizedBox(width: 8),
+                  OutlinedButton.icon(
+                    onPressed:
+                        _busy ? null : () => _setStatus(id, 'rejected'),
+                    icon: const Icon(Icons.close, size: 17),
+                    label: Text(t('folios.reject')),
+                  ),
+                ],
+              )
+            else
+              Align(
+                alignment: Alignment.centerRight,
+                child: TextButton(
+                  onPressed:
+                      _busy ? null : () => _setStatus(id, 'pending'),
+                  child: Text(t('folios.reopen')),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _requestList(List<Map<String, dynamic>> items, String emptyKey) {
+    if (items.isEmpty) {
+      return Padding(
+        padding: const EdgeInsets.all(20),
+        child: Text(t(emptyKey),
+            style:
+                const TextStyle(color: OneChatColors.textSecondary)),
+      );
+    }
+    return ListView(
+      padding: const EdgeInsets.all(12),
+      children: [for (final r in items) _requestCard(r)],
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return DefaultTabController(
+      length: 3,
+      child: Scaffold(
+        appBar: AppBar(
+          title: Text(t('folios.title')),
+          actions: [
+            IconButton(
+              onPressed: _reload,
+              icon: const Icon(Icons.refresh),
+            ),
+          ],
+          bottom: TabBar(
+            tabs: [
+              Tab(text: t('folios.tabPending')),
+              Tab(text: t('folios.tabHistory')),
+              Tab(text: t('folios.tabGaps')),
+            ],
+          ),
+        ),
+        body: FutureBuilder<Map<String, dynamic>>(
+          future: _reqs,
+          builder: (context, snap) {
+            if (snap.connectionState != ConnectionState.done) {
+              return const Center(child: CircularProgressIndicator());
+            }
+            final data = snap.data ?? const {};
+            if (data['error'] == 'forbidden') {
+              return Center(child: Text(t('dash.forbidden')));
+            }
+            final all = _asList(data['requests']);
+            final pending =
+                all.where((r) => r['status'] == 'pending').toList();
+            return TabBarView(
+              children: [
+                _requestList(pending, 'folios.emptyPending'),
+                _requestList(all, 'folios.emptyHistory'),
+                FutureBuilder<Map<String, dynamic>>(
+                  future: _gaps,
+                  builder: (context, gsnap) {
+                    if (gsnap.connectionState != ConnectionState.done) {
+                      return const Center(
+                          child: CircularProgressIndicator());
+                    }
+                    final g = gsnap.data ?? const {};
+                    if (g['error'] == 'forbidden') {
+                      return Center(child: Text(t('dash.forbidden')));
+                    }
+                    final gaps = _asList(g['gaps']);
+                    if (gaps.isEmpty) {
+                      return Padding(
+                        padding: const EdgeInsets.all(20),
+                        child: Text(t('folios.emptyGaps'),
+                            style: const TextStyle(
+                                color: OneChatColors.textSecondary)),
+                      );
+                    }
+                    return ListView(
+                      padding: const EdgeInsets.all(12),
+                      children: [
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 8),
+                          child: Text(t('folios.gapsSub'),
+                              style: const TextStyle(
+                                  color: OneChatColors.textSecondary)),
+                        ),
+                        for (final gap in gaps)
+                          Card(
+                            margin:
+                                const EdgeInsets.symmetric(vertical: 4),
+                            child: ListTile(
+                              leading: const Icon(
+                                  Icons.help_outline,
+                                  color: OneChatColors.primary),
+                              title: Text('${gap['question'] ?? ''}'),
+                              subtitle: Text(
+                                  '${gap['nickname'] ?? ''} · ${_fmtDate(gap['created_at'])}'),
+                            ),
+                          ),
+                      ],
+                    );
+                  },
+                ),
+              ],
+            );
+          },
+        ),
       ),
     );
   }

@@ -1649,9 +1649,13 @@ class _DmChatPageState extends State<DmChatPage>
 
   Future<void> _inviteCine() async {
     final me = widget.myProfile;
+    // Cine juntos libre en el Early (v1.45): puede abrir
+    // sesión cualquier cuenta registrada; el servidor tiene
+    // la última palabra (flag app_policy.cine_free_all).
     final canHost = me['is_premium'] == true ||
         me['global_role'] == 'owner' ||
-        me['global_role'] == 'staff';
+        me['global_role'] == 'staff' ||
+        me['is_guest'] != true;
     if (!canHost) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text(t('cine.premiumOnly'))),
