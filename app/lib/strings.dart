@@ -143,6 +143,8 @@ const _es = {
       'Reporte de ABUSO DE PODER contra {target} (visible solo para el dueño).',
   'status.linkBlocked':
       'Tu mensaje en {room} no se publicó: en las salas solo se permiten enlaces de YouTube. Quedaste silenciado {minutes} min.',
+  'status.antispamMute':
+      'Fuiste silenciado {minutes} minuto en la sala {room} por enviar mensajes en ráfaga. Mientras dure el silencio no podrás escribir en esa sala.',
   // Perfil
   'profile.guest': 'Invitado',
   'profile.registered': 'Cuenta registrada',
@@ -267,8 +269,10 @@ const _es = {
       'La moderación de la sala te retiró el acceso. Puedes seguir usando el resto de ONEchat.',
   'chat.backToRooms': 'Volver a las salas',
   'chat.mutedBanner':
-      'Estás silenciado en esta sala hasta las {time}. Puedes leer, pero no escribir.',
+      'Estás silenciado en esta sala: te quedan {time}. Puedes leer, pero no escribir.',
   'chat.mutedHint': 'Estás silenciado…',
+  'chat.mutedBlocked':
+      'Estás silenciado en esta sala: tu mensaje no se envió. Te quedan {time} de silencio.',
   'chat.translate': 'Traducir',
   'help.staffTooltip': 'Sala Ayuda · avisos para el Staff',
   'game.play': 'Jugar al Gato',
@@ -816,6 +820,8 @@ const _en = {
       'ABUSE OF POWER report against {target} (owner only).',
   'status.linkBlocked':
       'Your message in {room} was not posted: only YouTube links are allowed in rooms. You were muted for {minutes} min.',
+  'status.antispamMute':
+      'You were muted for {minutes} minute in the {room} room for sending messages in a burst. While the mute lasts you cannot write in that room.',
   'profile.guest': 'Guest',
   'profile.registered': 'Registered account',
   'profile.roleOwner': 'ONEchat owner',
@@ -936,8 +942,10 @@ const _en = {
       'Room moderation removed your access. You can keep using the rest of ONEchat.',
   'chat.backToRooms': 'Back to rooms',
   'chat.mutedBanner':
-      'You are muted in this room until {time}. You can read, but not write.',
+      'You are muted in this room: {time} left. You can read, but not write.',
   'chat.mutedHint': 'You are muted…',
+  'chat.mutedBlocked':
+      'You are muted in this room: your message was not sent. {time} of mute left.',
   'chat.translate': 'Translate',
   'help.staffTooltip': 'Help room · Staff alerts',
   'game.play': 'Play Tic-Tac-Toe',

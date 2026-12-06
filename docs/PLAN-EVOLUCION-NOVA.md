@@ -153,8 +153,9 @@ sin que lo repita.
   solo agregado/descriptivo (temas que se hablan, salas activas,
   nuevos usuarios), nunca contenido privado ni mensajes de privados.
   Responde a la prueba de Colombia con una herramienta real, no con
-  un muro. Decisión pendiente de Mario: alcance exacto y si se limita
-  al dueño o también al Staff.
+  un muro. **DECIDIDO por Mario el 2026-12-05: alcance A3 (dueño +
+  Staff + dueños de sala, cada dueño solo la suya) y detalle B2
+  (temas + actividad + hechos notables), ventana de 24 h.**
 - **Bienvenidas proactivas en Ayuda** a quien entra por primera vez,
   y celebración de logros cuando alguien desbloquea uno en la sala.
 - **Reporte de brechas.** Registro de todo lo que Nova no supo
@@ -224,9 +225,9 @@ capacidades 3/3) **más** los nuevos:
 
 ## 6. Decisiones abiertas para Mario
 
-1. **Resúmenes de salas (Fase C):** ¿solo el dueño o también el
-   Staff? ¿Qué nivel de detalle (temas y actividad, nunca citas
-   textuales de usuarios)?
+1. **Resúmenes de salas (Fase C): RESUELTA el 2026-12-05** —
+   alcance A3 (dueño + Staff + dueños de sala solo la suya) y
+   detalle B2 (temas + actividad + hechos notables, nunca citas).
 2. **Tono de Nova:** ¿cálida y con humor leve (propuesta) o más
    formal? El tono de la plantilla se hereda de aquí.
 3. **Contacto público de la empresa** que Nova debe entregar
@@ -310,3 +311,20 @@ cumpla ese minuto y a la red de seguridad (medidos 102 s y 117 s en
 la batería; 68 s en la prueba con la cuenta Ingeniería). Bajar ese
 tope (p. ej. a 20–30 s) es decisión de Mario: gana fluidez, pierde
 algo de protección anti-spam y sube el consumo horario.
+
+**Actualización 2026-12-05 (tarde): el matiz quedó RESUELTO por la
+directiva anti-spam de Mario.** Ayuda quedó fuera del anti-spam y
+host-ai (despliegue 13, con la migración v1.43 y la corrección
+v1.44) ya no tiene topes en Ayuda: en la batería final del
+anti-spam (19/19) Nova respondió dos preguntas seguidas en 5 s en
+total. La Fase B queda cerrada sin pendientes. Siguiente: la
+Fase C — propuesta de decisión en docs/FASE-C-PROPUESTA.md
+(resúmenes de salas: alcance y detalle, más bienvenidas
+proactivas y reporte semanal de brechas).
+
+**Actualización 2026-12-05 (noche): Mario DECIDIÓ la Fase C** —
+alcance A3 y detalle B2 (ver la propuesta). Implementación en
+curso: migración v1.46 (tabla agent_knowledge_gaps) y despliegue
+14 de host-ai (resúmenes con autoridad verificada, registro de
+brechas con reporte para dueño/Staff, bienvenida de primera vez
+y celebración de logros recientes).

@@ -3,6 +3,9 @@
 // + fiabilidad batería 4 (reclamos recuperables) 2026-12-05.
 // + Fase B (memoria por usuario) y latencia por evento (v1.42).
 // + Ayuda sin límites anti-spam para Nova (v1.43, 2026-12-05).
+// + Fase C: resúmenes de sala con autoridad (A3/B2), brechas de
+//   conocimiento, bienvenida de primera vez y celebración de
+//   logros (migración v1.46, 2026-12-05).
 //
 // Hermana de host-bot (UNO, v1.31). La despierta cada mensaje
 // nuevo de Ayuda (trigger por evento, v1.42); pg_cron la invoca
@@ -196,6 +199,16 @@ const KB: { keys: string[]; answer: string }[] = [
       `Puedes entrar sin instalar nada: desde el navegador ve a ` +
       `https://getonechat.com y abre el chat (queda en ` +
       `https://getonechat.com/chat/) 💻 La web siempre corre la última versión.`,
+  },
+  {
+    keys: ["modo oscuro", "tema oscuro", "modo claro",
+      "tema de la app", "cambiar el tema", "dark mode",
+      "poner la app oscura", "app oscura", "pantalla oscura"],
+    answer:
+      `Sí hay modo oscuro 🌙: en tu Perfil, en la sección ` +
+      `«Tema de la app», elige «Oscuro» (las opciones son ` +
+      `Sistema, Oscuro y Claro). Queda guardado en tu perfil ` +
+      `y se aplica al instante.`,
   },
   {
     keys: ["cine", "pelicula", "película", "ver una peli",
@@ -510,7 +523,29 @@ const SYSTEM_PROMPT =
   `solicitud si calza, sin que tenga que repetirlo.\n` +
   `- Nunca digas «según mi base de datos» ni menciones que ` +
   `guardas registros: hablas como quien recuerda, no como un ` +
-  `sistema que consulta fichas.`;
+  `sistema que consulta fichas.\n` +
+  // Defecto cazado por Mario en vivo (2026-12-05): Nova le
+  // atribuyó a él temas que OTROS usuarios habían preguntado
+  // en la sala (salas, cambiar nick), porque la conversación
+  // reciente de la sala viajaba sin separar de su memoria
+  // personal. Regla dura contra esa mezcla:
+  `- La conversación reciente de la sala es de TODAS las ` +
+  `personas que escriben en Ayuda, no de quien te pregunta: ` +
+  `cada línea dice quién la escribió. Si te preguntan «¿de ` +
+  `qué estábamos hablando?» o «¿recuerdas lo que te pedí?», ` +
+  `responde SOLO desde la memoria personal de ESA persona ` +
+  `(sus temas y sus solicitudes del contexto). NUNCA le ` +
+  `atribuyas lo que escribió otra persona en la sala; si con ` +
+  `esa persona aún no hablaron de un tema, dilo tal cual, ` +
+  `aunque en la sala se haya hablado de eso con otra gente.\n` +
+  // Defecto cazado en la batería de la Fase C (2026-12-05):
+  // ante el «modo oscuro», Nova primero declinó con suavidad
+  // y después INVENTÓ los pasos (Configuración → Apariencia)
+  // al seguir el hilo. Regla dura contra inventar:
+  `- Si no sabes algo de la app, dilo empezando con la frase ` +
+  `«Eso no lo sé todavía» y NUNCA inventes pasos, rutas de ` +
+  `menú, botones ni funciones que no estén en los hechos: ` +
+  `una instrucción inventada es peor que no saber.`;
 
 // ---------- Utilidades ----------
 function normalize(s: string): string {
@@ -1282,7 +1317,8 @@ function memoryLine(mem: UserMemory | null, reqs: MyRequest[]): string {
       (Date.now() - new Date(mem.lastSeenAt).getTime()) / 3600000;
     const temas = mem.topics.map((x) => x.t).filter(Boolean).slice(0, 3);
     parts.push(
-      `[Memoria de este usuario: te ha hablado ${mem.interactions} ` +
+      `[Memoria PERSONAL de quien pregunta (solo estos temas ` +
+      `son los suyos): te ha hablado ${mem.interactions} ` +
       `vez/veces. Temas que ha preguntado: ` +
       `${temas.length ? temas.join("; ") : "(sin temas claros)"}. ` +
       (hoursAway >= 2
@@ -1329,6 +1365,46 @@ function myRequestAnswer(reqs: MyRequest[]): string {
       : `Si necesitas algo más, déjalo aquí y lo registramos.`);
 }
 
+// «¿De qué estábamos hablando?»: respuesta DETERMINISTA desde
+// la memoria personal de quien pregunta (Fase C, corrección
+// del defecto cazado por Mario el 2026-12-05: el LLM mezclaba
+// la conversación de la sala con la memoria personal y hasta
+// inventaba la respuesta pendiente). Nunca pasa por el LLM.
+function isMemoryQuestion(body: string): boolean {
+  const t = normalize(body);
+  return /de que (estabamos|estábamos) hablando/.test(t) ||
+    /de que hablamos/.test(t) ||
+    /recuerdas (lo que|de que|nuestra)/.test(t) ||
+    /recuerdas\b[^?]{0,30}\b(hablando|hablamos|convers)/.test(t) ||
+    /que (te|le) (pregunte|pregunté|pedi|pedí) (antes|la otra vez)/
+      .test(t) ||
+    /lo que (hablamos|conversamos) (antes|la otra vez)/.test(t);
+}
+
+function memoryAnswer(
+  nick: string, mem: UserMemory | null, reqs: MyRequest[],
+): string {
+  if (!mem || mem.interactions === 0) {
+    return `Contigo todavía no habíamos conversado por aquí, ` +
+      `${nick} 🤖 Esta es de nuestras primeras charlas. ` +
+      `Pregúntame lo que necesites de ONEchat y empiezo a ` +
+      `recordarte desde ya.`;
+  }
+  const temas = mem.topics.map((x) => x.t).filter(Boolean).slice(0, 3);
+  let s = `Claro que te recuerdo, ${nick} 🤖 Hemos hablado ` +
+    `${mem.interactions} vez/veces por aquí.`;
+  if (temas.length) {
+    s += ` Tus temas han sido: ${temas.join("; ")}.`;
+  }
+  if (reqs.length) {
+    const list = reqs.map((r) =>
+      `#${r.id} (${REQUEST_KIND_ES[r.kind] ?? "solicitud"}): ` +
+      requestStatusEs(r)).join("; ");
+    s += ` Y tienes registrado: ${list}.`;
+  }
+  return s + ` ¿Seguimos con algo de eso o vamos a otra cosa?`;
+}
+
 // Tema de la interacción para la memoria: la clave más larga de
 // la mejor entrada de la KB, o un extracto de la pregunta.
 function topicOf(body: string): string {
@@ -1372,6 +1448,150 @@ async function touchMemory(
   } catch (e) {
     console.error("touchMemory:", e);
   }
+}
+
+// ---------- Fase C: conciencia de entorno y aprendizaje ----------
+// Decisión de Mario (2026-12-05): resúmenes de sala con alcance
+// A3 (dueño + Staff + dueños de sala, cada dueño solo la suya) y
+// detalle B2 (temas + actividad + hechos notables), ventana de
+// 24 h, SOLO datos agregados: jamás citas, jamás opiniones
+// atribuidas, jamás privados. Sin autoridad, el pedido cae al
+// flujo de solicitudes como revisión (folio), como antes.
+
+function parseSummaryRequest(body: string): string | null {
+  const t = normalize(body).trim();
+  const pats = [
+    /(?:resumen|resume|resumeme) (?:de |del )?(?:la )?sala\s+(.+)/,
+    /(?:que|qué) (?:esta|está) pasando en (?:la )?sala\s+(.+)/,
+    /(?:que|qué) (?:ha|han) pasado en (?:la )?sala\s+(.+)/,
+    /actividad (?:de|en) (?:la )?sala\s+(.+)/,
+    /(?:como|qué tal) (?:esta|anda) (?:la )?sala\s+(.+)/,
+    /(?:revisa|revisar|chequea|mira)\b[^.?!]{0,40}\bsala\s+(.+)/,
+  ];
+  for (const p of pats) {
+    const m = t.match(p);
+    if (m) return m[1].replace(/\?+$/, "").trim();
+  }
+  return null;
+}
+
+const STOPWORDS = new Set((
+  "que los las una uno unos unas con por para del desde esta este " +
+  "esto eso esa ese como pero mas muy ya si no se su sus al lo le " +
+  "les me mi tu te nos yo el la de en y a o u es son fue ser han ha " +
+  "hay sin sobre entre hasta cuando donde quien quienes cual " +
+  "tambien porque pues bueno bien mal gracias hola chao todos " +
+  "todas algo nada alguien nadie siempre nunca ahora aqui ahi " +
+  "entonces creo quiero quieres puede pueden hacer dice dijo van " +
+  "voy esta estan estaba dia hoy ayer manana noche tarde cosa " +
+  "cosas gente persona personas vez veces otro otra otros otras " +
+  "mismo misma tan tanto toda todo eso ello usted ustedes"
+).split(" "));
+
+// Palabras más repetidas (temas aproximados, sin citar a nadie):
+// fuera stopwords, fuera nicks de la sala, mínimo 4 letras y
+// al menos 2 apariciones.
+function topWords(bodies: string[], nicks: Set<string>): string[] {
+  const freq = new Map<string, number>();
+  for (const b of bodies) {
+    for (const w of normalize(b).split(/[^a-z0-9]+/)) {
+      if (w.length < 4 || STOPWORDS.has(w) || nicks.has(w)) continue;
+      if (/^\d+$/.test(w)) continue;
+      freq.set(w, (freq.get(w) ?? 0) + 1);
+    }
+  }
+  return [...freq.entries()]
+    .filter(([, n]) => n >= 2)
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 6)
+    .map(([w]) => w);
+}
+
+// Resumen agregado de una sala (últimas 24 h). Los hechos viajan
+// al LLM como bloque agregado y anónimo; si el LLM no está, sale
+// la versión determinista con los mismos datos.
+async function roomSummary(db: DB, room: RoomRow): Promise<string> {
+  const since = new Date(Date.now() - 24 * 3600 * 1000).toISOString();
+  const { data: msgs } = await db.from("room_messages")
+    .select("sender_uid, sender_nickname, body")
+    .eq("room_id", room.id).eq("kind", "text")
+    .gte("created_at", since)
+    .order("created_at", { ascending: false }).limit(300);
+  const rows = msgs ?? [];
+  if (rows.length === 0) {
+    return `La sala ${room.name} estuvo tranquila en las últimas ` +
+      `24 horas: sin mensajes registrados 🌙 Cuando haya ` +
+      `movimiento, te cuento.`;
+  }
+  const authors = new Map<string, string>();
+  for (const r of rows) {
+    if (r.sender_uid) authors.set(r.sender_uid, r.sender_nickname ?? "");
+  }
+  const { count: newMembers } = await db.from("room_members")
+    .select("uid", { count: "exact", head: true })
+    .eq("room_id", room.id).gte("joined_at", since);
+  const { data: mods } = await db.from("mod_actions")
+    .select("action").eq("room_id", room.id).gte("created_at", since);
+  let achCount = 0;
+  if (authors.size > 0) {
+    const { count } = await db.from("user_achievements")
+      .select("uid", { count: "exact", head: true })
+      .in("uid", [...authors.keys()]).gte("unlocked_at", since);
+    achCount = count ?? 0;
+  }
+  const words = topWords(
+    rows.map((r: { body: string }) => r.body ?? ""),
+    new Set([...authors.values()].map((n) => normalize(n))),
+  );
+  const facts =
+    `[RESUMEN DE SALA (últimas 24 h, datos agregados y anónimos): ` +
+    `sala ${room.name}; ${rows.length} mensajes; ` +
+    `${authors.size} personas activas; ${newMembers ?? 0} miembros ` +
+    `nuevos; ${achCount} logros desbloqueados por su gente; ` +
+    `${(mods ?? []).length} acciones de moderación. Palabras más ` +
+    `repetidas: ${words.join(", ") || "(sin temas claros)"}. ` +
+    `Describe los temas desde esas palabras y los datos, SIN ` +
+    `citar mensajes, SIN atribuir opiniones a personas y SIN ` +
+    `nombrar usuarios.]`;
+  const composed = await askLLM(
+    `Resume la actividad reciente de la sala ${room.name}.`, facts);
+  if (composed) return composed;
+  return `En las últimas 24 horas, la sala ${room.name} tuvo ` +
+    `${rows.length} mensajes de ${authors.size} personas 🌎` +
+    (words.length ? ` Se habló sobre todo de: ${words.join(", ")}.` : "") +
+    ` Hubo ${newMembers ?? 0} miembros nuevos y ${achCount} logros ` +
+    `desbloqueados entre su gente.`;
+}
+
+// ---------- Brechas de conocimiento (Fase C) ----------
+// Todo lo que Nova no supo responder queda en
+// agent_knowledge_gaps (v1.46); el reporte lo piden el dueño o
+// el Staff y lista las preguntas reales de los últimos 7 días.
+function isGapsRequest(body: string): boolean {
+  const t = normalize(body);
+  return /brechas|no supiste|preguntas sin respuesta|que no sabes|qué no sabes|no pudiste responder/
+    .test(t);
+}
+
+async function gapsAnswer(db: DB): Promise<string> {
+  const since = new Date(Date.now() - 7 * 24 * 3600 * 1000).toISOString();
+  const { data } = await db.from("agent_knowledge_gaps")
+    .select("question, nickname, created_at")
+    .gte("created_at", since)
+    .order("created_at", { ascending: false }).limit(30);
+  const rows = data ?? [];
+  if (rows.length === 0) {
+    return `Esta semana no registré preguntas sin respuesta 📚 ` +
+      `Todo lo que me preguntaron en Ayuda tuvo respuesta.`;
+  }
+  const lines = rows.slice(0, 8).map((
+    r: { question: string; nickname: string }, i: number,
+  ) => `${i + 1}) «${(r.question ?? "").slice(0, 80)}» — ${r.nickname ?? "alguien"}`);
+  return `Mi reporte de brechas de los últimos 7 días 📚: ` +
+    `${rows.length} pregunta${rows.length === 1 ? "" : "s"} sin respuesta.\n` +
+    lines.join("\n") +
+    `\nEl conocimiento nuevo entra a mi base solo con aprobación ` +
+    `del dueño: dime cuáles respondo desde ahora y cómo.`;
 }
 
 // deno-lint-ignore no-explicit-any
@@ -1454,7 +1674,10 @@ Deno.serve(async (req: Request) => {
       .map((r: { sender_nickname: string; body: string }) =>
         `${r.sender_nickname} dijo: ${(r.body ?? "").slice(0, 140)}`);
     return lines.length
-      ? `[Conversación reciente de la sala:\n${lines.join("\n")}]`
+      ? `[Conversación reciente de la sala (escriben VARIAS ` +
+        `personas; cada línea dice quién la escribió; NO es el ` +
+        `historial de quien pregunta: jamás le atribuyas lo que ` +
+        `escribió otra persona):\n${lines.join("\n")}]`
       : "";
   };
 
@@ -1478,8 +1701,10 @@ Deno.serve(async (req: Request) => {
     // Fase A no siempre tienen forma de pregunta: pasan la
     // puerta igual que una pregunta.
     const order = parseOrder(body);
-    const request = order ? null : parseRequest(body);
-    if (!order && !request && !isQuestion(body)) {
+    const summaryRoomText = order ? null : parseSummaryRequest(body);
+    let request = order ? null : parseRequest(body);
+    if (!order && !request && summaryRoomText === null &&
+      !isQuestion(body)) {
       lastId = Math.max(lastId, m.id);
       continue;
     }
@@ -1555,6 +1780,48 @@ async function claimAction(
       continue;
     }
 
+    // ---------- Resúmenes de sala (Fase C) ----------
+    // Alcance A3: dueño global, Staff o el dueño de ESA sala.
+    // Con autoridad, Nova resume desde datos agregados en vivo;
+    // sin autoridad, el pedido cae al flujo de solicitudes como
+    // revisión (folio), sin filtrar contenido de la sala.
+    if (summaryRoomText !== null) {
+      const room = await matchRoom(db, summaryRoomText);
+      const isBossC = !!asker &&
+        (asker.role === "owner" || asker.role === "staff");
+      const isRoomOwner = !!room && room.owner_uid === m.sender_uid;
+      if (isBossC || isRoomOwner) {
+        const claimed = await claimAction(db, "ai_summary",
+          m.id, roomId, m.sender_uid, botUid);
+        if (!claimed) {
+          lastId = Math.max(lastId, m.id);
+          continue;
+        }
+        const reply = room
+          ? await roomSummary(db, room)
+          : `No encontré la sala «${summaryRoomText}» 🤔 Revisa el ` +
+            `nombre y lo intentamos de nuevo.`;
+        const { error } = await db.from("room_messages").insert({
+          room_id: roomId,
+          sender_uid: botUid,
+          sender_nickname: botNick,
+          body: reply,
+          kind: "text",
+        });
+        if (!error) {
+          lastPostAt = Date.now();
+          summary.actions++;
+          await touchMemory(db, m.sender_uid,
+            asker?.nick ?? m.sender_nickname, "resumen de sala");
+        }
+        lastId = Math.max(lastId, m.id);
+        continue;
+      }
+      if (!request) {
+        request = { kind: "review", roomText: summaryRoomText };
+      }
+    }
+
     // ---------- Solicitudes con folio (Fase A) ----------
     // Se registran en agent_requests (folio = id) y en
     // bot_actions (idempotencia), y se responden con el
@@ -1621,7 +1888,30 @@ async function claimAction(
         `vuelvas a saludar; entra directo a la respuesta.]`
       : "";
     const memLine = memoryLine(mem, myReqs);
-    const fullCtx = [historyFor(m.id), ctx, memLine, factsLine, greetLine]
+    // Fase C: bienvenida de primera vez (sin memoria previa) y
+    // celebración de logros desbloqueados desde la última visita.
+    const welcomeLine = !mem
+      ? `[Es la primera vez que esta persona te habla en Ayuda: ` +
+        `dale una bienvenida breve y cálida y, si encaja, un ` +
+        `primer paso concreto (registrar su cuenta si es invitada, ` +
+        `visitar la General o ver sus logros).]`
+      : "";
+    let celebrateLine = "";
+    if (mem) {
+      const { data: newAch } = await db.from("user_achievements")
+        .select("achievement_key, unlocked_at").eq("uid", m.sender_uid)
+        .gt("unlocked_at", mem.lastSeenAt)
+        .order("unlocked_at", { ascending: false }).limit(1);
+      if (newAch && newAch.length > 0) {
+        const nm = ACH_NAMES[newAch[0].achievement_key] ??
+          newAch[0].achievement_key;
+        celebrateLine = `[Esta persona desbloqueó el logro «${nm}» ` +
+          `desde su última visita: celébralo brevemente si encaja ` +
+          `en la conversación.]`;
+      }
+    }
+    const fullCtx = [historyFor(m.id), ctx, memLine, factsLine,
+      greetLine, welcomeLine, celebrateLine]
       .filter(Boolean).join("\n") || null;
 
     // Respuesta: identidad, conectados, fichas y recomendaciones
@@ -1637,8 +1927,19 @@ async function claimAction(
       reply = `Ahora mismo hay ~${asker.online} personas activas ` +
         `en ONEchat 👋 (actividad de los últimos minutos).`;
     }
+    if (reply === null && isMemoryQuestion(body)) {
+      reply = memoryAnswer(asker?.nick ?? m.sender_nickname,
+        mem, myReqs);
+    }
     if (reply === null && isMyRequestQuestion(body)) {
       reply = myRequestAnswer(myReqs);
+    }
+    if (reply === null && isGapsRequest(body)) {
+      reply = (asker && (asker.role === "owner" || asker.role === "staff"))
+        ? await gapsAnswer(db)
+        : `El reporte de brechas es del dueño y el Staff 🙌 Es el ` +
+          `registro de lo que no supe responder, para mejorar mi ` +
+          `conocimiento con su aprobación.`;
     }
     if (reply === null) reply = await lookupAnswer(db, body);
     if (reply === null && isRecommendRequest(body)) {
@@ -1670,8 +1971,31 @@ async function claimAction(
       lastPostAt = Date.now();
       await touchMemory(db, m.sender_uid,
         asker?.nick ?? m.sender_nickname, topicOf(body));
-      if (reply === ESCALATION) summary.escalated++;
-      else summary.answered++;
+      // Fase C (corrección batería): con el LLM activo, la
+      // derivación casi nunca es el texto exacto ESCALATION —
+      // el modelo la parafrasea («no dispongo de…», «no lo
+      // sé») y la brecha no se registraba. Detector: sin
+      // hechos de la KB y respuesta de «no sé» = brecha.
+      const isDontKnow =
+        /eso no lo se todavia|no lo se|no dispongo de|no tengo (esa |la )?informacion|no es tema de onechat|no sabria decirte|no cuento con/
+          .test(normalize(reply));
+      const isGap = reply === ESCALATION ||
+        (facts === null && isDontKnow);
+      if (isGap) {
+        summary.escalated++;
+        // Fase C: la pregunta sin respuesta queda registrada
+        // como brecha de conocimiento (reporte semanal).
+        try {
+          await db.from("agent_knowledge_gaps").insert({
+            uid: m.sender_uid,
+            nickname: asker?.nick ?? m.sender_nickname,
+            question: body.slice(0, 300),
+            topic: topicOf(body),
+          });
+        } catch (e) {
+          console.error("knowledge gap:", e);
+        }
+      } else summary.answered++;
     }
     // Respondida (o ya registrada en bot_actions): resuelta.
     lastId = Math.max(lastId, m.id);

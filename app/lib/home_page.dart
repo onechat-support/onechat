@@ -571,6 +571,12 @@ class _StatusTabState extends State<_StatusTab> {
             'minutes': '${p['minutes'] ?? ''}',
           });
         }
+        if (p['code'] == 'antispam_mute') {
+          return t('status.antispamMute', {
+            'room': room ?? '',
+            'minutes': '${p['minutes'] ?? ''}',
+          });
+        }
         return t('status.system');
       case 'game_invite':
         return from != null

@@ -75,6 +75,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   // Moderación (Etapa 3): mi fila de miembro y la de todos (roles y
   // destacados); los poderes se derivan de ellas y del rol global.
   Map<String, dynamic>? _myMember;
+  Timer? _muteTicker;
   Map<String, Map<String, dynamic>> _membersInfo = {};
 
   bool get _isStaffGlobal =>
@@ -115,6 +116,50 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     if (raw == null) return null;
     final t = DateTime.tryParse(raw);
     return (t != null && t.isAfter(DateTime.now())) ? t : null;
+  }
+
+  /// Tiempo que queda de silencio, formato m:ss (para los
+  /// avisos al usuario: cuánto dura su silencio, en vivo).
+  String _fmtRemaining(DateTime until) {
+    var d = until.difference(DateTime.now());
+    if (d.isNegative) d = Duration.zero;
+    return '${d.inMinutes}:${(d.inSeconds % 60).toString().padLeft(2, '0')}';
+  }
+
+  /// Refresca mi fila de miembro: los silencios que llegan
+  /// MIENTRAS estoy en la sala (anti-spam o moderación) no se
+  /// conocían hasta reabrir la sala, y el usuario chocaba con
+  /// el error crudo de la base al intentar escribir (reporte
+  /// de Mario, 2026-12-05). Con esto el aviso de silencio y el
+  /// bloqueo del campo aparecen en el momento.
+  Future<void> _refreshMyMember() async {
+    try {
+      final m = await _svc.memberState(_roomId, _svc.myUid!);
+      if (!mounted) return;
+      setState(() => _myMember = m);
+      _syncMuteTicker();
+    } catch (_) {}
+  }
+
+  /// Mientras dure mi silencio, un pulso por segundo mantiene
+  /// viva la cuenta atrás del aviso; al vencer, refresca el
+  /// estado y el campo se desbloquea solo.
+  void _syncMuteTicker() {
+    _muteTicker?.cancel();
+    _muteTicker = null;
+    if (_myMutedUntil == null) return;
+    _muteTicker = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (!mounted) {
+        _muteTicker?.cancel();
+        return;
+      }
+      if (_myMutedUntil == null) {
+        _muteTicker?.cancel();
+        _muteTicker = null;
+        _refreshMyMember();
+      }
+      setState(() {});
+    });
   }
 
   String get _roomId => widget.room['id'] as String;
@@ -328,6 +373,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
           .compareTo('${b['created_at'] ?? ''}'));
       _loading = false;
     });
+    _syncMuteTicker();
     _jumpToBottom();
 
     _whisperChannel = _svc.subscribeWhispers(_roomId, (row) async {
@@ -374,6 +420,13 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         // La salida de este usuario ya quedó registrada con su
         // fila real: la vía local sobra (ver _noteRealLeave).
         _noteRealLeave(row['sender_uid'] as String?);
+      }
+      if (row['kind'] == 'system' &&
+          (row['body'] == 'mod:spam' || row['body'] == 'mod:mute')) {
+        // El silencio pudo ser para mí (anti-spam o un
+        // moderador): refresco mi estado para enterarme en el
+        // momento, no al próximo intento de escribir.
+        _refreshMyMember();
       }
       if (row['sender_uid'] != _svc.myUid && row['kind'] == 'text') {
         _soundForIncoming(row);
@@ -527,6 +580,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     if (c != null) _svc.unsubscribe(c);
     _input.removeListener(_updateMentionHints);
     _input.dispose();
+    _muteTicker?.cancel();
     _inputFocus.dispose();
     _scroll.dispose();
     super.dispose();
@@ -710,11 +764,29 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       // señal conocida; se traduce a una nota amable en vez del
       // error crudo.
       final rawErr = '$e';
-      final note = rawErr.contains('ANTISPAM_ID_DATA')
-          ? t('chat.spamIdData')
-          : rawErr.contains('ANTISPAM_TOO_LONG')
-              ? t('chat.spamTooLong')
-              : t('chat.sendFailed', {'e': '$e'});
+      String note;
+      if (rawErr.contains('ANTISPAM_ID_DATA')) {
+        note = t('chat.spamIdData');
+      } else if (rawErr.contains('ANTISPAM_TOO_LONG')) {
+        note = t('chat.spamTooLong');
+      } else {
+        // ¿Me acaban de silenciar (anti-spam o moderación)? La
+        // política de la base rechaza el envío con un error
+        // genérico de base de datos: se confirma el estado real
+        // y se avisa con el tiempo que queda, en vez del error
+        // crudo (reporte de Mario, 2026-12-05). El texto se
+        // devuelve al campo para que no se pierda.
+        await _refreshMyMember();
+        final until = _myMutedUntil;
+        if (until != null && mounted) {
+          _input.text = text;
+          note = t('chat.mutedBlocked',
+              {'time': _fmtRemaining(until)});
+        } else {
+          note = t('chat.sendFailed', {'e': '$e'});
+        }
+      }
+      if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text(note)),
       );
@@ -1304,8 +1376,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                   Expanded(
                     child: Text(
                       t('chat.mutedBanner', {
-                        'time':
-                            '${mutedUntil.toLocal().hour.toString().padLeft(2, '0')}:${mutedUntil.toLocal().minute.toString().padLeft(2, '0')}'
+                        'time': _fmtRemaining(mutedUntil)
                       }),
                       style: const TextStyle(color: Colors.orangeAccent),
                     ),

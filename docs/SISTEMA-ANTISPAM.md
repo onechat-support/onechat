@@ -65,3 +65,16 @@ ser la **v1.44** cuando se ejecute.
 - Un número de 8 dígitos «pelado» (sin dígito verificador ni letra)
   no se bloquea: es indistinguible de un número inocente. Con
   guion/dv o letra válidos, sí.
+
+## Corrección v1.44 (batería en vivo, 2026-12-05)
+
+Primera batería: 17/19. La ráfaga creaba la nota «mod:spam» y la
+notificación, pero el silencio no quedaba aplicado. Causa raíz: el
+disparador `freeze_member_sanctions` (v1.11, anti auto-promoción)
+revierte las sanciones cuando `auth.uid()` es el dueño de la fila;
+dentro de `antispam_burst` (security definer) `auth.uid()` sigue
+siendo el autor de la ráfaga — el único caso actor = sancionado
+del sistema. Corrección (migración v1.44): el congelamiento solo
+aplica con rol de sesión `authenticated` (la app); las funciones
+del servidor corren como `postgres` y no se congelan. La
+liberación de Cine juntos pasa a ser la migración v1.45.
