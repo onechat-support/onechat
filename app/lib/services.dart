@@ -428,11 +428,15 @@ class OnechatService {
   }
 
   /// Resuelve un folio: 'done' | 'rejected' | 'pending'
-  /// (reabrir). El servidor firma con el nick de quien resuelve.
+  /// (reabrir). El servidor firma con el nick de quien resuelve
+  /// y guarda el MOTIVO (v1.48), que Nova cuenta al usuario.
   Future<Map<String, dynamic>> staffSetRequestStatus(
-      int id, String status) async {
-    final r = await _db.rpc('staff_set_request_status',
-        params: {'p_id': id, 'p_status': status});
+      int id, String status, {String? note}) async {
+    final r = await _db.rpc('staff_set_request_status', params: {
+      'p_id': id,
+      'p_status': status,
+      'p_note': note,
+    });
     return Map<String, dynamic>.from(r as Map);
   }
 

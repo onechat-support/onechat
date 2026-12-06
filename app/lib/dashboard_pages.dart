@@ -732,11 +732,60 @@ class _FoliosPageState extends State<FoliosPage> {
     });
   }
 
-  Future<void> _setStatus(int id, String status) async {
+  /// Diálogo del MOTIVO de resolución (v1.48): quien resuelve
+  /// puede dejar el porqué; Nova lo cuenta al usuario cuando
+  /// pregunta por su folio. Vacío = resolver sin motivo.
+  Future<void> _resolveWithNote(int id, String status) async {
+    final ctrl = TextEditingController();
+    final note = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(t(status == 'done'
+            ? 'folios.noteTitleDone'
+            : 'folios.noteTitleReject')),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(t('folios.noteHint'),
+                style: const TextStyle(
+                    color: OneChatColors.textSecondary, fontSize: 13)),
+            const SizedBox(height: 10),
+            TextField(
+              controller: ctrl,
+              maxLines: 3,
+              maxLength: 400,
+              autofocus: true,
+              decoration: InputDecoration(
+                hintText: t('folios.noteField'),
+                border: const OutlineInputBorder(),
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(null),
+            child: Text(t('folios.cancel')),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(
+                minimumSize: const Size(0, 42)),
+            onPressed: () => Navigator.of(ctx).pop(ctrl.text.trim()),
+            child: Text(t('folios.confirm')),
+          ),
+        ],
+      ),
+    );
+    if (note == null) return; // canceló el diálogo
+    await _setStatus(id, status, note: note.isEmpty ? null : note);
+  }
+
+  Future<void> _setStatus(int id, String status, {String? note}) async {
     if (_busy) return;
     setState(() => _busy = true);
     try {
-      final r = await _svc.staffSetRequestStatus(id, status);
+      final r = await _svc.staffSetRequestStatus(id, status, note: note);
       if (!mounted) return;
       if (r['error'] != null) {
         ScaffoldMessenger.of(context).showSnackBar(
@@ -812,6 +861,13 @@ class _FoliosPageState extends State<FoliosPage> {
                 style: const TextStyle(
                     color: OneChatColors.textSecondary, fontSize: 12),
               ),
+            if ((r['resolution_note'] ?? '').toString().isNotEmpty) ...[
+              const SizedBox(height: 4),
+              Text(
+                '${t('folios.noteLabel')}: ${r['resolution_note']}',
+                style: const TextStyle(fontStyle: FontStyle.italic),
+              ),
+            ],
             const SizedBox(height: 6),
             if (status == 'pending')
               Row(
@@ -827,8 +883,9 @@ class _FoliosPageState extends State<FoliosPage> {
                       padding:
                           const EdgeInsets.symmetric(horizontal: 14),
                     ),
-                    onPressed:
-                        _busy ? null : () => _setStatus(id, 'done'),
+                    onPressed: _busy
+                        ? null
+                        : () => _resolveWithNote(id, 'done'),
                     icon: const Icon(Icons.check, size: 17),
                     label: Text(t('folios.resolve')),
                   ),
@@ -839,8 +896,9 @@ class _FoliosPageState extends State<FoliosPage> {
                       padding:
                           const EdgeInsets.symmetric(horizontal: 14),
                     ),
-                    onPressed:
-                        _busy ? null : () => _setStatus(id, 'rejected'),
+                    onPressed: _busy
+                        ? null
+                        : () => _resolveWithNote(id, 'rejected'),
                     icon: const Icon(Icons.close, size: 17),
                     label: Text(t('folios.reject')),
                   ),

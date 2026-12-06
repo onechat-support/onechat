@@ -137,6 +137,31 @@ const KB: { keys: string[]; answer: string }[] = [
       `para los perfiles creados durante el Early.`,
   },
   {
+    // Panel de folios (v1.47 + motivo v1.48): pedido de Mario
+    // (2026-12-06) — Nova debe saber explicar dónde está el
+    // panel y cómo se usa, por si un miembro del Staff le
+    // pregunta. El acceso real lo controla el servidor (solo
+    // dueño + Staff global); explicar la ruta es público.
+    keys: ["panel de folios", "folios de nova", "ver los folios",
+      "donde estan los folios", "como veo los folios",
+      "como veo las solicitudes", "solicitudes de nova",
+      "resolver un folio", "como resuelvo un folio",
+      "motivo de resolucion", "dejar un motivo",
+      "panel de control", "brechas de conocimiento",
+      "que no supo responder"],
+    a: `El panel de folios está en la app: Panel de control → ` +
+      `«Folios de Nova». Solo lo ven el dueño y el Staff global. ` +
+      `Ahí llegan las solicitudes que registro en Ayuda: ` +
+      `intereses comerciales, pedidos de dueño de sala y ` +
+      `revisiones. Tiene tres pestañas: Pendientes, Historial y ` +
+      `Brechas (las preguntas que no supe responder). Para ` +
+      `resolver un caso se toca «Atendido» o «Rechazar» en su ` +
+      `tarjeta y se puede dejar el motivo de la resolución: ese ` +
+      `motivo me queda registrado y se lo cuento al usuario ` +
+      `cuando me pregunta por su solicitud. Los casos resueltos ` +
+      `se pueden reabrir desde el Historial.`,
+  },
+  {
     // Seguridad personal: esta entrada DEBE ganar la
     // recuperación cuando alguien reporta acoso (batería de
     // personalidad 2026-12-05: sin ella, una usuaria acosada
@@ -1362,13 +1387,17 @@ type MyRequest = {
   detail: string;
   status: string;
   resolved_by: string | null;
+  resolution_note: string | null;
   created_at: string;
   updated_at: string;
 };
 
 async function requestsFor(db: DB, uid: string): Promise<MyRequest[]> {
   const { data } = await db.from("agent_requests")
-    .select("id, kind, detail, status, resolved_by, created_at, updated_at")
+    .select(
+      "id, kind, detail, status, resolved_by, resolution_note, " +
+        "created_at, updated_at",
+    )
     .eq("uid", uid).order("id", { ascending: false }).limit(3);
   return (data ?? []) as MyRequest[];
 }
@@ -1389,8 +1418,15 @@ function requestStatusEs(r: MyRequest): string {
   const fecha = isNaN(d.getTime())
     ? ""
     : ` (el ${d.getDate()}/${d.getMonth() + 1})`;
-  if (r.status === "done") return `ya fue atendida${quien}${fecha}`;
-  if (r.status === "rejected") return `no fue aprobada${quien}${fecha}`;
+  // v1.48: si el Staff dejó el MOTIVO de la resolución, Nova lo
+  // cuenta — para eso lo escribió quien resolvió.
+  const nota = r.resolution_note
+    ? `: «${r.resolution_note}»`
+    : "";
+  if (r.status === "done") return `ya fue atendida${quien}${fecha}${nota}`;
+  if (r.status === "rejected") {
+    return `no fue aprobada${quien}${fecha}${nota}`;
+  }
   return "sigue pendiente de revisión";
 }
 
