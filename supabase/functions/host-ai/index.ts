@@ -6,6 +6,19 @@
 // + Fase C: resúmenes de sala con autoridad (A3/B2), brechas de
 //   conocimiento, bienvenida de primera vez y celebración de
 //   logros (migración v1.46, 2026-12-05).
+// + Fase D (migración v1.49, 2026-12-06): la plantilla
+//   multi-inquilino. Identidad, prompt, derivación y
+//   conocimiento salen del código y pasan a datos por
+//   inquilino (agent_tenants / agent_config / agent_knowledge,
+//   salas ligadas por agent_room_bindings). Nova es el
+//   inquilino n.º 0: su configuración sembrada es VERBATIM la
+//   de este archivo, y si las tablas faltan o están vacías el
+//   motor cae a las constantes en código de abajo (la misma
+//   Nova) — una migración fallida no puede dejarla muda.
+//   Los invariantes de Mario NO viven en la configuración: la
+//   autoridad se verifica en el servidor por uid y rol, las
+//   sanciones siguen humanas y los perfiles jamás exponen
+//   nombres reales; eso es código, no datos del inquilino.
 //
 // Hermana de host-bot (UNO, v1.31). La despierta cada mensaje
 // nuevo de Ayuda (trigger por evento, v1.42); pg_cron la invoca
@@ -91,7 +104,14 @@ const INGENIERIA_UID = "a6b09145-d761-49d6-9db5-3df586c36f6f";
 // docs/APK-Y-VERSIONES.md y docs/REPORTES-Y-CONDUCTA.md.
 // `keys`: palabras que delatan el tema (sin tildes, minúsculas).
 // `answer`: respuesta breve (2–4 líneas), estilo chat.
-const KB: { keys: string[]; answer: string }[] = [
+// Fase D: esta KB, el SYSTEM_PROMPT y la ESCALATION de abajo
+// son hoy la configuración EN CÓDIGO del inquilino n.º 0 y el
+// RESPALDO del motor: la migración v1.49 siembra exactamente
+// estos textos en agent_config/agent_knowledge, y el motor
+// los usa desde la base cuando existen. Si la base no
+// responde, Nova sigue siendo Nova con estas constantes.
+type KBEntry = { keys: string[]; answer: string };
+const KB: KBEntry[] = [
   {
     keys: ["cambiar nick", "cambio mi nick", "cambiar mi nick",
       "cambiar nickname", "cambiar el nick", "otro nick",
@@ -149,7 +169,7 @@ const KB: { keys: string[]; answer: string }[] = [
       "motivo de resolucion", "dejar un motivo",
       "panel de control", "brechas de conocimiento",
       "que no supo responder"],
-    a: `El panel de folios está en la app: Panel de control → ` +
+    answer: `El panel de folios está en la app: Panel de control → ` +
       `«Folios de Nova». Solo lo ven el dueño y el Staff global. ` +
       `Ahí llegan las solicitudes que registro en Ayuda: ` +
       `intereses comerciales, pedidos de dueño de sala y ` +
@@ -365,7 +385,8 @@ const KB: { keys: string[]; answer: string }[] = [
       "qué funciones", "puedes otorgar", "otorgar un rango",
       "dar un rango", "puedes ascender", "puedes anunciar",
       "que acciones puedes", "qué acciones puedes",
-      "si te ordeno", "si te lo ordeno"],
+      "si te ordeno", "si te lo ordeno", "puedes otorgar rangos",
+      "otorgar rangos", "te lo ordenan", "rangos si el dueno"],
     answer:
       `Puedo responder dudas de ONEchat, reconocerte por tu nick ` +
       `y tus logros, consultar fichas públicas y decir cuántos ` +
@@ -621,6 +642,141 @@ const SYSTEM_PROMPT =
   `menú, botones ni funciones que no estén en los hechos: ` +
   `una instrucción inventada es peor que no saber.`;
 
+// ---------- Fase D: inquilinos y su configuración ----------
+// Un TenantRuntime es todo lo que el motor necesita para SER
+// un agente: identidad (uid/nick de su cuenta bot), su
+// conocimiento, su prompt, su texto de derivación y sus
+// banderas. Se carga UNA vez por invocación (sin tormenta de
+// lecturas por mensaje) y se reparte a la pasada de cada sala.
+// `isDefault` marca al inquilino n.º 0 (Nova): conserva el
+// cursor legado 'ai_cursor' y escribe tenant_id NULL en
+// folios/brechas (la semántica global de siempre).
+type TenantRuntime = {
+  id: string | null; // null = respaldo en código
+  slug: string;
+  isDefault: boolean;
+  botUid: string;
+  botNick: string;
+  kb: KBEntry[];
+  systemPrompt: string;
+  escalation: string;
+  features: { onechat: boolean; dryRun: boolean };
+  cursorKey: string;
+};
+
+// El respaldo en código: Nova tal como corre desde el
+// despliegue 22. Se usa si las tablas de la v1.49 no existen,
+// están vacías o no responden — Nova nunca queda muda.
+function fallbackRuntime(legacy: {
+  bot_uid?: string;
+  bot_nickname?: string;
+}): TenantRuntime {
+  return {
+    id: null,
+    slug: "nova",
+    isDefault: true,
+    botUid: legacy.bot_uid ?? "",
+    botNick: legacy.bot_nickname ?? "Nova",
+    kb: KB,
+    systemPrompt: SYSTEM_PROMPT,
+    escalation: ESCALATION,
+    features: { onechat: true, dryRun: false },
+    cursorKey: "ai_cursor",
+  };
+}
+
+// Carga los inquilinos activos con su configuración y su
+// conocimiento, y resuelve las salas ligadas
+// (agent_room_bindings: sala → inquilino). Cualquier fallo cae
+// al respaldo en código con la sala legada de ai_config.
+async function loadTenants(
+  db: DB,
+  legacy: { bot_uid?: string; bot_nickname?: string; room_id?: string },
+): Promise<{
+  tenants: TenantRuntime[];
+  bindings: Map<string, TenantRuntime>;
+}> {
+  const fallback = fallbackRuntime(legacy);
+  const legacyRoom = legacy.room_id ?? AYUDA_ID;
+  try {
+    const { data: tenants, error } = await db.from("agent_tenants")
+      .select("id, slug, bot_uid, bot_nickname")
+      .eq("enabled", true);
+    if (error || !tenants || tenants.length === 0) {
+      throw error ?? new Error("sin inquilinos");
+    }
+    const { data: configs } = await db.from("agent_config")
+      .select("tenant_id, system_prompt, escalation_text, features");
+    const { data: knows } = await db.from("agent_knowledge")
+      .select("tenant_id, keys, answer")
+      .eq("enabled", true)
+      .order("tenant_id", { ascending: true })
+      .order("ord", { ascending: true });
+    const { data: binds } = await db.from("agent_room_bindings")
+      .select("room_id, tenant_id");
+    const cfgBy = new Map<string, {
+      system_prompt: string;
+      escalation_text: string;
+      features: { onechat?: boolean; dry_run?: boolean } | null;
+    }>();
+    for (const c of configs ?? []) cfgBy.set(c.tenant_id, c);
+    const kbBy = new Map<string, KBEntry[]>();
+    for (const k of knows ?? []) {
+      const arr = kbBy.get(k.tenant_id) ?? [];
+      arr.push({ keys: k.keys ?? [], answer: k.answer });
+      kbBy.set(k.tenant_id, arr);
+    }
+    const rts: TenantRuntime[] = [];
+    for (const t of tenants) {
+      const cfg = cfgBy.get(t.id);
+      if (!cfg) continue; // inquilino sin configuración: no opera
+      const isNova = t.slug === "nova";
+      const kbRows = kbBy.get(t.id) ?? [];
+      rts.push({
+        id: t.id,
+        slug: t.slug,
+        isDefault: isNova,
+        botUid: t.bot_uid,
+        botNick: t.bot_nickname,
+        // Nova jamás pierde su conocimiento/prompt por una
+        // semilla incompleta: si su fila viniera vacía, manda
+        // el texto en código (idéntico, sembrado verbatim).
+        kb: kbRows.length > 0 ? kbRows : (isNova ? KB : []),
+        systemPrompt: cfg.system_prompt?.trim()
+          ? cfg.system_prompt
+          : (isNova ? SYSTEM_PROMPT : cfg.system_prompt),
+        escalation: cfg.escalation_text?.trim()
+          ? cfg.escalation_text
+          : (isNova ? ESCALATION : cfg.escalation_text),
+        features: {
+          onechat: cfg.features?.onechat === true,
+          dryRun: cfg.features?.dry_run === true,
+        },
+        cursorKey: isNova ? "ai_cursor" : `ai_cursor_${t.slug}`,
+      });
+    }
+    if (rts.length === 0) throw new Error("sin inquilinos configurados");
+    const byId = new Map(rts.map((r) => [r.id, r]));
+    const bindings = new Map<string, TenantRuntime>();
+    for (const b of binds ?? []) {
+      const rt = byId.get(b.tenant_id);
+      if (rt) bindings.set(b.room_id, rt);
+    }
+    // Red de seguridad: la sala legada de ai_config siempre la
+    // atiende el inquilino por defecto, tenga o no binding.
+    if (!bindings.has(legacyRoom)) {
+      bindings.set(legacyRoom, rts.find((r) => r.isDefault) ?? fallback);
+    }
+    return { tenants: rts, bindings };
+  } catch (e) {
+    console.error("loadTenants:", e);
+    return {
+      tenants: [fallback],
+      bindings: new Map([[legacyRoom, fallback]]),
+    };
+  }
+}
+
 // ---------- Utilidades ----------
 function normalize(s: string): string {
   return s.toLowerCase()
@@ -663,10 +819,13 @@ function isContinuation(
 // Puntúa la KB por palabras clave contra el mensaje.
 // Una clave de una palabra ya es señal fuerte (reporto,
 // logros, zumbido): vale 2; las frases valen por palabras.
-function scoreKB(body: string): { answer: string; score: number }[] {
+function scoreKB(
+  kb: KBEntry[],
+  body: string,
+): { answer: string; score: number }[] {
   const t = " " + normalize(body) + " ";
   const out: { answer: string; score: number }[] = [];
-  for (const e of KB) {
+  for (const e of kb) {
     let score = 0;
     for (const k of e.keys) {
       if (t.includes(normalize(k))) {
@@ -679,16 +838,16 @@ function scoreKB(body: string): { answer: string; score: number }[] {
 }
 
 // Respondedor local (respaldo sin LLM): la mejor entrada, tal cual.
-function localAnswer(body: string): string | null {
-  const ranked = scoreKB(body);
+function localAnswer(kb: KBEntry[], body: string): string | null {
+  const ranked = scoreKB(kb, body);
   return ranked.length > 0 ? ranked[0].answer : null;
 }
 
 // Hechos recuperados para componer (Fase A): las 3 mejores
 // entradas de la KB viajan al modelo como HECHOS verificados,
 // no como guion; el modelo compone la respuesta con su voz.
-function retrieveFacts(body: string): string | null {
-  const ranked = scoreKB(body);
+function retrieveFacts(kb: KBEntry[], body: string): string | null {
+  const ranked = scoreKB(kb, body);
   if (ranked.length === 0) return null;
   return ranked.slice(0, 3).map((r) => `- ${r.answer}`).join("\n");
 }
@@ -696,7 +855,11 @@ function retrieveFacts(body: string): string | null {
 // Motor LLM (Groq, nivel gratuito). Devuelve null si no hay
 // clave o si la llamada falla: la pasada cae al respondedor
 // local. Para cambiar a Gemini, reescribir solo esta función.
-async function askLLM(question: string, ctx?: string | null): Promise<string | null> {
+async function askLLM(
+  question: string,
+  ctx?: string | null,
+  systemPrompt: string = SYSTEM_PROMPT,
+): Promise<string | null> {
   const key = Deno.env.get("GROQ_API_KEY") ?? "";
   if (!key) return null;
   try {
@@ -720,7 +883,7 @@ async function askLLM(question: string, ctx?: string | null): Promise<string | n
           // (visto en vivo el 2026-12-05).
           max_tokens: 800,
           messages: [
-            { role: "system", content: SYSTEM_PROMPT },
+            { role: "system", content: systemPrompt },
             { role: "user", content: ctx ? `${ctx}\n${question}` : question },
           ],
         }),
@@ -1358,6 +1521,15 @@ function requestReply(
 // solicitudes en agent_requests, para reconocerla al volver y
 // retomar lo pendiente sin que lo repita. Solo datos públicos
 // del chat; nada de nombres reales ni de fuera de ONEchat.
+//
+// Memoria FIJA (v1.50, pedido de Mario 2026-12-07): la columna
+// pinned_topics guarda hechos PERMANENTES de la persona,
+// definidos solo por el dueño vía SQL. Nova los inyecta siempre
+// (memoryLine) y los nombra en su respuesta determinista de
+// memoria (memoryAnswer). touchMemory jamás los escribe: su
+// upsert no incluye la columna, así que la rotación de temas
+// no puede borrarlos. Respaldo previo al cambio:
+// backups/2026-12-07-pre-v1.50/ (despliegue 23).
 
 type UserMemory = {
   interactions: number;
@@ -1365,12 +1537,26 @@ type UserMemory = {
   lastSeenAt: string;
   topics: { t: string; at: string }[];
   lastTopic: string | null;
+  pinned: string[];
 };
 
 async function memoryFor(db: DB, uid: string): Promise<UserMemory | null> {
-  const { data } = await db.from("agent_user_memory")
-    .select("interactions, first_seen_at, last_seen_at, topics, last_topic")
+  // v1.50: si la columna pinned_topics aún no existe en algún
+  // entorno (migración sin aplicar), se reintenta sin ella y la
+  // memoria rotativa sigue viva: degradación elegante, nunca
+  // una Nova sin memoria por un despliegue desordenado.
+  let res = await db.from("agent_user_memory")
+    .select(
+      "interactions, first_seen_at, last_seen_at, topics, " +
+        "last_topic, pinned_topics",
+    )
     .eq("uid", uid).maybeSingle();
+  if (res.error) {
+    res = await db.from("agent_user_memory")
+      .select("interactions, first_seen_at, last_seen_at, topics, last_topic")
+      .eq("uid", uid).maybeSingle();
+  }
+  const data = res.data;
   if (!data) return null;
   return {
     interactions: Number(data.interactions ?? 0),
@@ -1378,6 +1564,9 @@ async function memoryFor(db: DB, uid: string): Promise<UserMemory | null> {
     lastSeenAt: data.last_seen_at,
     topics: Array.isArray(data.topics) ? data.topics : [],
     lastTopic: data.last_topic ?? null,
+    pinned: Array.isArray(data.pinned_topics)
+      ? data.pinned_topics.filter((x: unknown) => typeof x === "string")
+      : [],
   };
 }
 
@@ -1432,6 +1621,15 @@ function requestStatusEs(r: MyRequest): string {
 
 function memoryLine(mem: UserMemory | null, reqs: MyRequest[]): string {
   const parts: string[] = [];
+  // v1.50: la memoria FIJA va primero y vale siempre, haya o no
+  // temas rotativos recientes.
+  if (mem && mem.pinned.length) {
+    parts.push(
+      `[Lo que SIEMPRE recuerdas de esta persona (memoria fija, ` +
+        `definida por el dueño; tenlo presente en cada respuesta): ` +
+        `${mem.pinned.join("; ")}.]`,
+    );
+  }
   if (mem && mem.interactions > 0) {
     const hoursAway =
       (Date.now() - new Date(mem.lastSeenAt).getTime()) / 3600000;
@@ -1513,6 +1711,10 @@ function memoryAnswer(
   const temas = mem.topics.map((x) => x.t).filter(Boolean).slice(0, 3);
   let s = `Claro que te recuerdo, ${nick} 🤖 Hemos hablado ` +
     `${mem.interactions} vez/veces por aquí.`;
+  if (mem.pinned.length) {
+    s += ` Y hay cosas tuyas que tengo siempre presentes: ` +
+      `${mem.pinned.join("; ")}.`;
+  }
   if (temas.length) {
     s += ` Tus temas han sido: ${temas.join("; ")}.`;
   }
@@ -1527,10 +1729,10 @@ function memoryAnswer(
 
 // Tema de la interacción para la memoria: la clave más larga de
 // la mejor entrada de la KB, o un extracto de la pregunta.
-function topicOf(body: string): string {
+function topicOf(kb: KBEntry[], body: string): string {
   const t = " " + normalize(body) + " ";
   let best: { key: string; score: number } | null = null;
-  for (const e of KB) {
+  for (const e of kb) {
     let score = 0;
     let longest = "";
     for (const k of e.keys) {
@@ -1555,6 +1757,9 @@ async function touchMemory(
     const nowIso = new Date().toISOString();
     const topics = [{ t: topic, at: nowIso },
       ...((prev?.topics ?? []).filter((x) => x.t !== topic))].slice(0, 5);
+    // v1.50: este upsert NO incluye pinned_topics a propósito:
+    // la memoria fija no se toca desde aquí y sobrevive a la
+    // rotación; en filas nuevas la columna nace en '[]'.
     await db.from("agent_user_memory").upsert({
       uid,
       nickname: nick,
@@ -1630,7 +1835,11 @@ function topWords(bodies: string[], nicks: Set<string>): string[] {
 // Resumen agregado de una sala (últimas 24 h). Los hechos viajan
 // al LLM como bloque agregado y anónimo; si el LLM no está, sale
 // la versión determinista con los mismos datos.
-async function roomSummary(db: DB, room: RoomRow): Promise<string> {
+async function roomSummary(
+  db: DB,
+  room: RoomRow,
+  systemPrompt: string = SYSTEM_PROMPT,
+): Promise<string> {
   const since = new Date(Date.now() - 24 * 3600 * 1000).toISOString();
   const { data: msgs } = await db.from("room_messages")
     .select("sender_uid, sender_nickname, body")
@@ -1674,7 +1883,8 @@ async function roomSummary(db: DB, room: RoomRow): Promise<string> {
     `citar mensajes, SIN atribuir opiniones a personas y SIN ` +
     `nombrar usuarios.]`;
   const composed = await askLLM(
-    `Resume la actividad reciente de la sala ${room.name}.`, facts);
+    `Resume la actividad reciente de la sala ${room.name}.`, facts,
+    systemPrompt);
   if (composed) return composed;
   return `En las últimas 24 horas, la sala ${room.name} tuvo ` +
     `${rows.length} mensajes de ${authors.size} personas 🌎` +
@@ -1731,26 +1941,49 @@ async function setState(db: DB, key: string, value: unknown) {
   });
 }
 
-Deno.serve(async (req: Request) => {
-  if (req.method === "OPTIONS") {
-    return new Response("ok", { headers: corsHeaders });
-  }
-  const db = createClient(
-    Deno.env.get("SUPABASE_URL") ?? "",
-    Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "",
-  );
+// Reclamo de idempotencia con recuperación (defecto hallado
+// en la batería 4, 2026-12-05): si una pasada moría DESPUÉS de
+// registrar la acción pero ANTES de publicar la respuesta, el
+// registro quedaba huérfano y la pregunta se trataba como
+// respondida para siempre (le pasó a la pregunta de Ingeniería
+// de las 23:13 UTC). Al reclamar: si el registro ya existe, se
+// verifica si la respuesta de Nova quedó publicada en la sala
+// (un mensaje suyo posterior a la pregunta); si no hay
+// respuesta, el registro es huérfano: se borra y la pregunta
+// se procesa como nueva.
+async function claimAction(
+  db: DB, kind: string, msgId: number, roomId: string,
+  uid: string, botUid: string,
+): Promise<boolean> {
+  const ins = () =>
+    db.from("bot_actions").insert({
+      kind, ref_message_id: msgId, room_id: roomId, uid,
+    });
+  const { error } = await ins();
+  if (!error) return true;
+  const { data: posted } = await db.from("room_messages")
+    .select("id")
+    .eq("room_id", roomId)
+    .eq("sender_uid", botUid)
+    .gt("id", msgId)
+    .limit(1);
+  if (posted && posted.length > 0) return false; // sí se respondió
+  await db.from("bot_actions").delete()
+    .eq("kind", kind).eq("ref_message_id", msgId);
+  const retry = await ins();
+  return !retry.error;
+}
 
-  const config = await getState(db, "ai_config");
-  if (config.enabled !== true) {
-    return json({ ok: true, skipped: "disabled" });
-  }
-  const botUid: string = config.bot_uid;
-  const botNick: string = config.bot_nickname ?? "Nova";
-  const roomId: string = config.room_id ?? AYUDA_ID;
-  const skip = new Set<string>(
-    [botUid, UNO_UID, ...(config.skip_uids ?? [])],
-  );
-  if (!botUid) return json({ ok: false, error: "config incompleta" }, 500);
+async function processRoom(
+  db: DB,
+  rt: TenantRuntime,
+  roomId: string,
+  globalSkip: string[],
+) {
+  const botUid: string = rt.botUid;
+  const botNick: string = rt.botNick;
+  const onechat = rt.features.onechat;
+  const skip = new Set<string>([botUid, UNO_UID, ...globalSkip]);
 
   const summary = { processed: 0, answered: 0, escalated: 0, skipped: 0, actions: 0 };
 
@@ -1768,7 +2001,7 @@ Deno.serve(async (req: Request) => {
     if (data?.[0]) lastPostAt = new Date(data[0].created_at).getTime();
   }
 
-  const cursor = await getState(db, "ai_cursor");
+  const cursor = await getState(db, rt.cursorKey);
   let lastId = Number(cursor.last_id ?? 0);
   const { data: messages } = await db.from("room_messages")
     .select("id, room_id, sender_uid, sender_nickname, body, kind, created_at")
@@ -1820,9 +2053,9 @@ Deno.serve(async (req: Request) => {
     // Las órdenes del catálogo v1 y las solicitudes de la
     // Fase A no siempre tienen forma de pregunta: pasan la
     // puerta igual que una pregunta.
-    const order = parseOrder(body);
-    const summaryRoomText = order ? null : parseSummaryRequest(body);
-    let request = order ? null : parseRequest(body);
+    const order = onechat ? parseOrder(body) : null;
+    const summaryRoomText = (order || !onechat) ? null : parseSummaryRequest(body);
+    let request = (order || !onechat) ? null : parseRequest(body);
     // Mensaje dirigido a OTRA persona (@nick al inicio): no es
     // para Nova, aunque la mencione de pasada — solo entra si
     // trae una pregunta directa para ella. (En vivo, Mario le
@@ -1849,39 +2082,6 @@ Deno.serve(async (req: Request) => {
       lastId = Math.max(lastId, m.id);
       continue;
     }
-// Reclamo de idempotencia con recuperación (defecto hallado
-// en la batería 4, 2026-12-05): si una pasada moría DESPUÉS de
-// registrar la acción pero ANTES de publicar la respuesta, el
-// registro quedaba huérfano y la pregunta se trataba como
-// respondida para siempre (le pasó a la pregunta de Ingeniería
-// de las 23:13 UTC). Al reclamar: si el registro ya existe, se
-// verifica si la respuesta de Nova quedó publicada en la sala
-// (un mensaje suyo posterior a la pregunta); si no hay
-// respuesta, el registro es huérfano: se borra y la pregunta
-// se procesa como nueva.
-async function claimAction(
-  db: DB, kind: string, msgId: number, roomId: string,
-  uid: string, botUid: string,
-): Promise<boolean> {
-  const ins = () =>
-    db.from("bot_actions").insert({
-      kind, ref_message_id: msgId, room_id: roomId, uid,
-    });
-  const { error } = await ins();
-  if (!error) return true;
-  const { data: posted } = await db.from("room_messages")
-    .select("id")
-    .eq("room_id", roomId)
-    .eq("sender_uid", botUid)
-    .gt("id", msgId)
-    .limit(1);
-  if (posted && posted.length > 0) return false; // sí se respondió
-  await db.from("bot_actions").delete()
-    .eq("kind", kind).eq("ref_message_id", msgId);
-  const retry = await ins();
-  return !retry.error;
-}
-
     // Contexto de quien pregunta (nick, rango, logros,
     // conectados): el reconocimiento viaja con la pregunta y
     // el rango real autoriza (o no) las acciones del catálogo.
@@ -1889,7 +2089,7 @@ async function claimAction(
     // Fase B: su memoria y sus solicitudes viajan con la
     // pregunta (reconocimiento, continuidad y estado real).
     const mem = await memoryFor(db, m.sender_uid);
-    const myReqs = await requestsFor(db, m.sender_uid);
+    const myReqs = onechat ? await requestsFor(db, m.sender_uid) : [];
 
     // ---------- Órdenes del catálogo v1 ----------
     // Se registran con su propio kind (idempotencia por el
@@ -1939,7 +2139,7 @@ async function claimAction(
           continue;
         }
         const reply = room
-          ? await roomSummary(db, room)
+          ? await roomSummary(db, room, rt.systemPrompt)
           : `No encontré la sala «${summaryRoomText}» 🤔 Revisa el ` +
             `nombre y lo intentamos de nuevo.`;
         const { error } = await db.from("room_messages").insert({
@@ -2018,7 +2218,7 @@ async function claimAction(
     // Fase A: hechos recuperados (la KB como conocimiento, no
     // como guion) y aviso de saludo único cuando Nova ya
     // respondió hace poco en esta misma conversación.
-    const facts = retrieveFacts(body);
+    const facts = retrieveFacts(rt.kb, body);
     const factsLine = facts
       ? `[HECHOS verificados sobre el tema (compón la respuesta ` +
         `desde ellos, con tus palabras):\n${facts}]`
@@ -2031,14 +2231,14 @@ async function claimAction(
     const memLine = memoryLine(mem, myReqs);
     // Fase C: bienvenida de primera vez (sin memoria previa) y
     // celebración de logros desbloqueados desde la última visita.
-    const welcomeLine = !mem
+    const welcomeLine = onechat && !mem
       ? `[Es la primera vez que esta persona te habla en Ayuda: ` +
         `dale una bienvenida breve y cálida y, si encaja, un ` +
         `primer paso concreto (registrar su cuenta si es invitada, ` +
         `visitar la General o ver sus logros).]`
       : "";
     let celebrateLine = "";
-    if (mem) {
+    if (onechat && mem) {
       const { data: newAch } = await db.from("user_achievements")
         .select("achievement_key, unlocked_at").eq("uid", m.sender_uid)
         .gt("unlocked_at", mem.lastSeenAt)
@@ -2071,44 +2271,44 @@ async function claimAction(
     // cortada, la respuesta local de la KB o el recorte a la
     // última oración entera).
     let reply: string | null = null;
-    if (asker && isIdentityQuestion(body)) {
+    if (onechat && asker && isIdentityQuestion(body)) {
       reply = identityAnswer(asker);
-    } else if (asker && isCountQuestion(body)) {
+    } else if (onechat && asker && isCountQuestion(body)) {
       reply = `Ahora mismo hay ~${asker.online} personas activas ` +
         `en ONEchat 👋 (actividad de los últimos minutos).`;
     }
-    if (reply === null && isMemoryQuestion(body)) {
+    if (reply === null && onechat && isMemoryQuestion(body)) {
       reply = memoryAnswer(asker?.nick ?? m.sender_nickname,
         mem, myReqs);
     }
-    if (reply === null && isMyRequestQuestion(body)) {
+    if (reply === null && onechat && isMyRequestQuestion(body)) {
       reply = myRequestAnswer(myReqs);
     }
-    if (reply === null && isGapsRequest(body)) {
+    if (reply === null && onechat && isGapsRequest(body)) {
       reply = (asker && (asker.role === "owner" || asker.role === "staff"))
         ? await gapsAnswer(db)
         : `El reporte de brechas es del dueño y el Staff 🙌 Es el ` +
           `registro de lo que no supe responder, para mejorar mi ` +
           `conocimiento con su aprobación.`;
     }
-    if (reply === null) reply = await lookupAnswer(db, body);
-    if (reply === null && isRecommendRequest(body)) {
+    if (reply === null && onechat) reply = await lookupAnswer(db, body);
+    if (reply === null && onechat && isRecommendRequest(body)) {
       reply = (asker && (asker.role === "owner" || asker.role === "staff"))
         ? await recommendAnswer(db)
         : `La evaluación de ascensos la pide el dueño o el Staff 🙌 ` +
           `Yo les presento los candidatos con sus logros cuando lo solicitan.`;
     }
     if (reply === null) {
-      reply = await askLLM(body, fullCtx);
+      reply = await askLLM(body, fullCtx, rt.systemPrompt);
       if (reply && !looksComplete(reply)) {
-        const retry = await askLLM(body, fullCtx);
+        const retry = await askLLM(body, fullCtx, rt.systemPrompt);
         if (retry && looksComplete(retry)) {
           reply = retry;
         } else {
-          reply = localAnswer(body) ?? trimToSentence(retry ?? reply);
+          reply = localAnswer(rt.kb, body) ?? trimToSentence(retry ?? reply);
         }
       }
-      reply = reply ?? localAnswer(body) ?? ESCALATION;
+      reply = reply ?? localAnswer(rt.kb, body) ?? rt.escalation;
     }
     const { error } = await db.from("room_messages").insert({
       room_id: roomId,
@@ -2120,7 +2320,7 @@ async function claimAction(
     if (!error) {
       lastPostAt = Date.now();
       await touchMemory(db, m.sender_uid,
-        asker?.nick ?? m.sender_nickname, topicOf(body));
+        asker?.nick ?? m.sender_nickname, topicOf(rt.kb, body));
       // Fase C (corrección batería): con el LLM activo, la
       // derivación casi nunca es el texto exacto ESCALATION —
       // el modelo la parafrasea («no dispongo de…», «no lo
@@ -2129,7 +2329,7 @@ async function claimAction(
       const isDontKnow =
         /eso no lo se todavia|no lo se|no dispongo de|no tengo (esa |la )?informacion|no es tema de onechat|no sabria decirte|no cuento con/
           .test(normalize(reply));
-      const isGap = !convo && (reply === ESCALATION ||
+      const isGap = !convo && (reply === rt.escalation ||
         (facts === null && isDontKnow));
       if (isGap) {
         summary.escalated++;
@@ -2138,9 +2338,10 @@ async function claimAction(
         try {
           await db.from("agent_knowledge_gaps").insert({
             uid: m.sender_uid,
+            tenant_id: rt.isDefault ? null : rt.id,
             nickname: asker?.nick ?? m.sender_nickname,
             question: body.slice(0, 300),
-            topic: topicOf(body),
+            topic: topicOf(rt.kb, body),
           });
         } catch (e) {
           console.error("knowledge gap:", e);
@@ -2151,7 +2352,94 @@ async function claimAction(
     lastId = Math.max(lastId, m.id);
   }
   if ((messages ?? []).length > 0) {
-    await setState(db, "ai_cursor", { last_id: lastId });
+    await setState(db, rt.cursorKey, { last_id: lastId });
+  }
+
+  return summary;
+}
+
+// ---------- Ensayo de composición (Fase D, solo inquilinos
+// de prueba) ----------
+// POST {dry_run: true, tenant: "<slug>", text: "<pregunta>"}:
+// compone la respuesta de ESE inquilino (sus hechos, su prompt,
+// su derivación) SIN leer salas, SIN publicar y SIN escribir
+// nada. Solo responde para inquilinos con features.dry_run
+// activo (jamas para Nova); es la vía segura de la batería de
+// aceptación de la Fase D (tools/test_fased.py).
+async function dryRun(
+  tenants: TenantRuntime[],
+  payload: { tenant?: string; text?: string },
+): Promise<Response> {
+  const rt = tenants.find((t) => t.slug === payload.tenant);
+  if (!rt) {
+    return json({ ok: false, error: "inquilino no encontrado" }, 404);
+  }
+  if (!rt.features.dryRun) {
+    return json({ ok: false, error: "dry_run no habilitado" }, 403);
+  }
+  const text = (payload.text ?? "").trim();
+  if (!text) return json({ ok: false, error: "falta text" }, 400);
+  const facts = retrieveFacts(rt.kb, text);
+  const factsLine = facts
+    ? `[HECHOS verificados sobre el tema (compón la respuesta ` +
+      `desde ellos, con tus palabras):\n${facts}]`
+    : `[Sin hechos específicos sobre este tema en tu conocimiento.]`;
+  let reply = await askLLM(text, factsLine, rt.systemPrompt);
+  let lane = "llm";
+  if (!reply) {
+    reply = localAnswer(rt.kb, text);
+    lane = "local";
+  }
+  if (!reply) {
+    reply = rt.escalation;
+    lane = "escalation";
+  }
+  return json({ ok: true, tenant: rt.slug, lane, facts, reply });
+}
+
+async function handleRequest(req: Request): Promise<Response> {
+  if (req.method === "OPTIONS") {
+    return new Response("ok", { headers: corsHeaders });
+  }
+  const db = createClient(
+    Deno.env.get("SUPABASE_URL") ?? "",
+    Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "",
+  );
+
+  const config = await getState(db, "ai_config");
+  if (config.enabled !== true) {
+    return json({ ok: true, skipped: "disabled" });
+  }
+  if (!config.bot_uid) {
+    return json({ ok: false, error: "config incompleta" }, 500);
+  }
+
+  // Fase D: inquilinos y salas ligadas, cargados una sola vez
+  // por invocación (con respaldo en código si algo falla).
+  const { tenants, bindings } = await loadTenants(db, config);
+
+  // Ensayo de composición para inquilinos de prueba.
+  let payload: { dry_run?: boolean; tenant?: string; text?: string } | null =
+    null;
+  try {
+    payload = await req.json();
+  } catch {
+    payload = null;
+  }
+  if (payload?.dry_run === true) {
+    return await dryRun(tenants, payload);
+  }
+
+  const total = {
+    processed: 0, answered: 0, escalated: 0, skipped: 0, actions: 0,
+  };
+  for (const [roomId, rt] of bindings) {
+    const s = await processRoom(db, rt, roomId, config.skip_uids ?? []);
+    total.processed += s.processed;
+    total.answered += s.answered;
+    total.escalated += s.escalated;
+    total.skipped += s.skipped;
+    total.actions += s.actions;
   }
 
   try {
@@ -2160,5 +2448,25 @@ async function claimAction(
     console.error("ai_last_run stamp:", e);
   }
 
-  return json({ ok: true, ...summary });
-});
+  return json({ ok: true, ...total });
+}
+
+// El arnés local de la Fase D (tools/fased_harness.ts) importa
+// este archivo con FASED_HARNESS=1 para probar la composición
+// sin levantar el servidor; en producción la variable no
+// existe y el servidor se registra siempre.
+if (Deno.env.get("FASED_HARNESS") !== "1") {
+  Deno.serve(handleRequest);
+}
+
+// Exportaciones para el arnés local: solo composición pura.
+export {
+  ESCALATION,
+  KB,
+  SYSTEM_PROMPT,
+  localAnswer,
+  normalize,
+  retrieveFacts,
+  scoreKB,
+  topicOf,
+};

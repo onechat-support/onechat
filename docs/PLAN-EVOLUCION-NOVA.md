@@ -351,6 +351,86 @@ pregunta dejó de ser brecha. Fixtures temporales de la batería
 (dueño de Europa y rol Staff de Ingeniería) restaurados y
 verificados. La Fase C queda cerrada sin pendientes.
 
+**Fase D: DESPLEGADA EN PRODUCCIÓN (2026-12-06, 21:56 PT)
+— despliegue 23 de host-ai.** Aprobación de Mario el
+2026-12-06 («Partamos la Fase D ahora»). Despliegue por la
+partitura de `docs/FASE-D-DESPLIEGUE.md`: migración v1.49
+aplicada y verificada fila a fila (Nova sembrada: 32 entradas,
+prompt y bot exactos), humo con la función antigua OK (4,1 s),
+semilla de La Espiga OK y pegado de la función en 10 partes de
+256 líneas con conteo verificado por parte (2.429 líneas
+exactas; nota menor: en la segunda mitad de la parte 3 las
+líneas llevan 2 espacios extra de sangría — región de solo
+código, sin efecto; el archivo local es la fuente de verdad).
+Baterías en vivo: aceptación Fase D **6/6** (La Espiga
+responde lo suyo en tono formal, no conoce ONEchat, dry_run
+prohibido para Nova = 403, inquilino inexistente = 404),
+regresión de Nova **8/8**, seguridad **3/3**, conversación
+**5/5**. La batería detectó un defecto intermitente (N7): la
+pregunta de capacidades empataba 2-2 con el tema «staff» y el
+respondedor local elegía mal; se corrigió **editando una
+fila** de `agent_knowledge` (v1.49.1: 4 claves más fuertes en
+la entrada 24) — la primera corrección de conocimiento sin
+despliegue, la promesa de la Fase D hecha práctica — y N7
+pasó 3/3 y la batería completa 8/8. Con esto el plan de
+evolución de Nova (Fases A–D) queda COMPLETO.
+
+Construcción local previa (2026-12-06, noche). La plantilla
+quedó extraída, todo en el repo local:
+
+- **Migración v1.49** (`supabase/schema_v1_49_agent_tenants.sql`):
+  `agent_tenants` (una fila por instancia), `agent_room_bindings`
+  (sala → inquilino), `agent_config` (prompt completo,
+  derivación, contacto y banderas por inquilino) y
+  `agent_knowledge` (el conocimiento como TABLA ordenada, no
+  como blob: la puntuación por claves depende del orden y una
+  corrección es una fila). `tenant_id` NULLABLE en
+  `agent_requests` y `agent_knowledge_gaps`: Nova sigue
+  escribiendo NULL (la semántica global de siempre). Nova
+  sembrada como inquilino n.º 0 con su prompt, su derivación y
+  sus 32 entradas de conocimiento **verbatim** del código
+  (extraídos por evaluación del archivo, no transcritos).
+- **Motor** (`host-ai`, sería el despliegue 23; 2.429 líneas):
+  `loadTenants` carga los inquilinos UNA vez por invocación y
+  `processRoom` atiende cada sala con su inquilino (su bot, su
+  KB, su prompt, su cursor propio; Nova conserva el cursor
+  legado `ai_cursor`). Los carriles de dominio ONEchat
+  (órdenes, folios, resúmenes, recomendaciones, fichas) viven
+  tras la bandera `features.onechat`; el resto del motor
+  (composición, memoria, brechas) es genérico. **Red de
+  seguridad total:** si las tablas faltan, están vacías o no
+  responden, el motor cae a la configuración en código — la
+  misma Nova del despliegue 22 — y los invariantes de Mario
+  (autoridad por uid/rol en el servidor, sanciones humanas,
+  jamás nombres reales) quedan en el código, no en los datos.
+- **Inquilino n.º 1 de prueba:** «La Espiga», una panadería
+  ficticia formal con 6 temas propios, creada SOLO con datos
+  (`tools/fased_tenant1.json` → `tools/fased_seed_tenant1.sql`),
+  sin salas ligadas y con ensayo de composición (`dry_run`)
+  como único alcance: no puede tocar Ayuda.
+- **Verificación local:** `deno check` limpio; arnés
+  `tools/fased_harness.ts` **12/12** (Nova responde lo suyo
+  desde el respaldo en código, La Espiga responde lo suyo
+  desde sus datos, cero cruce en ambas direcciones).
+- **Baterías de producción listas (corren tras el despliegue):**
+  `tools/test_fased.py` (aceptación del inquilino n.º 1 por
+  dry_run + aislamiento 403/404) y `tools/test_fased_nova.py`
+  (regresión de Nova: comportamientos de los despliegues
+  14–22).
+- **Documentos:** `docs/FASE-D-ALTA-CLIENTE.md` (alta de un
+  cliente solo con datos, con checklists de prueba y
+  activación) y `docs/FASE-D-DESPLIEGUE.md` (partitura del
+  despliegue: migración → verificación de semilla → semilla
+  de La Espiga → pegado en partes de 256 líneas con
+  marcadores → baterías en orden → reversa).
+- **Criterio de aceptación de la fase:** se cumple EN LOCAL
+  con el arnés (segundo inquilino con otra identidad y otro
+  conocimiento, sin tocar código, respondiendo como ese
+  inquilino); su confirmación en producción llega con
+  `test_fased.py` tras el despliegue. El estado pasa a
+  DESPLEGADA solo cuando la conversación principal ejecute
+  `docs/FASE-D-DESPLIEGUE.md` y las baterías den verde.
+
 **Despliegues 18–20 (2026-12-05, noche, tras la Fase C).**
 (18) Personalidad renovada por decisión de Mario: Nova es una
 versión de su estilo en los chats — sarcástica con cariño,

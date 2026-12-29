@@ -29,7 +29,8 @@ List<Widget> rankIcons({
   final icons = <Widget>[];
   // Pastilla «BOT» de UNO, el bot anfitrión (v1.31): va primera
   // y es inconfundible — el bot siempre se identifica como bot.
-  if (profile?['uid'] == AppConfig.botUid) {
+  if (profile?['uid'] == AppConfig.botUid ||
+      profile?['uid'] == AppConfig.novaUid) {
     icons.add(Container(
       padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
       decoration: BoxDecoration(

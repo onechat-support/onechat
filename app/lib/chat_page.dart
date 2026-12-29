@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import 'achievements.dart';
+import 'config.dart';
 import 'dashboard_pages.dart';
 import 'dm_pages.dart';
 import 'fx.dart';
@@ -53,6 +54,28 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   final Set<int> _knownWhisperIds = {};
   Set<String> _blocked = {};
   List<Map<String, dynamic>> _occupants = [];
+
+  /// Ocupantes que se MUESTRAN (encabezado y listado). En
+  /// la sala Ayuda, Nova va siempre primera: vive en el
+  /// servidor (host-ai) y no mantiene conexión de
+  /// presencia, así que sin esto quien entra ve la sala
+  /// vacía aunque Nova esté atendiendo (pedido de Mario,
+  /// 2026-12-29). Es solo presentación: la presencia real
+  /// (_occupants) no se toca, para que Nova jamás dispare
+  /// avisos de conexión/desconexión ni cuente como
+  /// usuaria humana — lleva su pastilla «BOT» y el
+  /// subtítulo de anfitriona IA. Si algún día Nova
+  /// mantuviera presencia real, no se duplica.
+  List<Map<String, dynamic>> get _displayOccupants {
+    if (_roomId != _ayudaRoomId) return _occupants;
+    if (_occupants.any((o) => o['uid'] == AppConfig.novaUid)) {
+      return _occupants;
+    }
+    return [
+      {'uid': AppConfig.novaUid, 'nickname': 'Nova'},
+      ..._occupants,
+    ];
+  }
   RealtimeChannel? _msgChannel;
   RealtimeChannel? _presenceChannel;
   RealtimeChannel? _whisperChannel;
@@ -928,6 +951,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   /// sala o destacado vigente.
   Widget? _occupantBadge(String? uid) {
     if (uid == null) return null;
+    if (uid == AppConfig.novaUid) return Text(t('chat.novaHost'));
     final info = _membersInfo[uid];
     if (info == null) return null;
     if (_isOwnerUid(uid)) return Text(t('chat.roleRoomOwner'));
@@ -1044,13 +1068,15 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(t('chat.occupantsTitle', {'n': '${_occupants.length}'}),
+            Text(
+                t('chat.occupantsTitle',
+                    {'n': '${_displayOccupants.length}'}),
                 style:
                     const TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
             const SizedBox(height: 12),
-            if (_occupants.isEmpty)
+            if (_displayOccupants.isEmpty)
               Text(t('chat.onlyYou')),
-            for (final o in _occupants)
+            for (final o in _displayOccupants)
               ListTile(
                 contentPadding: EdgeInsets.zero,
                 leading: const Icon(Icons.circle,
@@ -1074,6 +1100,14 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                   Navigator.pop(context);
                   final uid = o['uid'] as String?;
                   if (uid == null) return;
+                  // Nova solo atiende en Ayuda: tocarla la
+                  // menciona en el campo para preguntarle
+                  // aquí mismo (sin privado ni susurro, que
+                  // no respondería).
+                  if (uid == AppConfig.novaUid) {
+                    _mention({'nickname': 'Nova'});
+                    return;
+                  }
                   final p = _profiles[uid] ?? await _svc.profileByUid(uid);
                   if (p != null && mounted) {
                     showUserSheet(context,
@@ -1140,9 +1174,10 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
           children: [
             Text(widget.room['name'] as String),
             Text(
-              _occupants.isEmpty
+              _displayOccupants.isEmpty
                   ? t('chat.publicRoom')
-                  : t('chat.online', {'n': '${_occupants.length}'}),
+                  : t('chat.online',
+                      {'n': '${_displayOccupants.length}'}),
               style: const TextStyle(fontSize: 12),
             ),
           ],
